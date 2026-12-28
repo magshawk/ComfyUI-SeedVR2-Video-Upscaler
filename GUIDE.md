@@ -1,0 +1,33 @@
+# Usage and troubleshooting
+
+Follow the [installation instructions](README.md#install), restart ComfyUI and import [the workflow](SeedVR2_Video_Upscaler.json).
+
+## Preview a segment
+
+Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 • Upscale Video in Batches (MP4)**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Open the saved MP4 to inspect it. The node has no inline preview.
+
+To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a final MP4.
+
+## Tune memory use
+
+Start with 9 frames, 1.5× scaling and 256-pixel VAE tiles. If you run out of memory, try 5 frames and 1.25× scaling, then reduce the tile size to 128. Smaller tiles can leave visible seams. If memory permits, try 13 or 17 frames to improve consistency across frames.
+
+Each batch after the first includes the previous final frame as context. The node removes that duplicate before saving and trims padding from the last batch. Brightness and detail can still vary at boundaries.
+
+The node uses SeedVR2 preprocessing and conditioning, a tiled VAE, one Euler step with the simple scheduler, CFG 1, a fixed seed and no color correction. ComfyUI may keep weights and allocated GPU memory between batches.
+
+## Recover a job
+
+Use the same source file, filename, models and settings after restarting ComfyUI. The node reads the source from the beginning and skips upscaling for completed segments with the expected frame count. It replaces incomplete partial files. Move any damaged segment out of the job folder before retrying.
+
+Change `job_name` after replacing model weights under the same filename or to start a separate job. Avoid concurrent runs in the same folder.
+
+## Merge manually
+
+If only the merge failed, rerun the job first. You can also run the following command from the job folder once all segments and `parts.txt` are present. Replace the source path with your original video.
+
+```bash
+ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4
+```
+
+The node pads odd output dimensions by one pixel for H.264 encoding. See [format limits](README.md#limits) before processing a long clip. If a job fails, keep the traceback from the ComfyUI console for troubleshooting.
