@@ -4,13 +4,13 @@ Follow the [installation instructions](README.md#install), restart ComfyUI and i
 
 ## Preview a segment
 
-Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 • Upscale Video in Batches (MP4)**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Open the saved MP4 to inspect it. The node has no inline preview.
+Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Open the saved MP4 to inspect it. The node has no inline preview.
 
 To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a final MP4.
 
 ## Tune memory use
 
-Start with 9 frames, 1.5× scaling and 256-pixel VAE tiles. If you run out of memory, try 5 frames and 1.25× scaling, then reduce the tile size to 128. Smaller tiles can leave visible seams. If memory permits, try 13 or 17 frames to improve consistency across frames.
+The example uses 3B INT8, 9 frames, 2× scaling and 256-pixel VAE tiles. If you run out of memory, try 5 frames, then reduce the scale to 1.5× or 1.25×. For VAE memory errors, try 128-pixel tiles. Smaller tiles can leave visible seams. If memory permits, try 13 or 17 frames to improve consistency across frames.
 
 Each batch after the first includes the previous final frame as context. The node removes that duplicate before saving and trims padding from the last batch. Brightness and detail can still vary at boundaries.
 

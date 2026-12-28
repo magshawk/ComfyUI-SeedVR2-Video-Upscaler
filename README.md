@@ -1,57 +1,75 @@
 # SeedVR2 Video Upscaler for ComfyUI
 
-Upscale long videos in small batches and resume after an interruption. The node reads one batch at a time, saves each completed part as a playable MP4, then joins the parts without encoding the video a second time.
+**An unofficial community node and example workflow by [magshawk](https://github.com/magshawk).** This project is independent of the [SeedVR2 team](https://github.com/ByteDance-Seed/SeedVR) and ComfyUI.
 
-[Usage and troubleshooting](GUIDE.md) · [Example workflow](SeedVR2_Video_Upscaler.json)
+Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a time, runs SeedVR2 on that batch, and saves each finished segment to disk. FFmpeg joins the segments into a single MP4 and adds the first audio track from the source. You can resume after an interruption.
 
-**Experimental.** The FFmpeg pipeline has been tested with synthetic clips and a stand-in scaler. The ComfyUI integration and GPU memory requirements still need verification.
+[Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Troubleshooting](GUIDE.md)
+
+## How it saves memory
+
+Loading and resizing every frame of a long video at once can exhaust system RAM. Processing too many frames together can also exhaust VRAM. This node limits the number of frames in each batch and uses tiled VAE encoding and decoding. Longer videos take more time and disk space, while the batch size stays fixed.
+
+The model and a single batch still need to fit. At **2×**, a 1280 × 720 clip becomes 2560 × 1440, with four times as many pixels per frame. Start with the 3B model and test one segment before processing a long clip.
 
 ## Install
 
-Use a ComfyUI build with native SeedVR2 support. Install FFmpeg and ffprobe on the machine running ComfyUI. FFmpeg needs libx264 and the setts bitstream filter. The node uses NumPy and PyTorch from ComfyUI.
+Use ComfyUI with native SeedVR2 support. The node uses ComfyUI’s PyTorch and NumPy environment. Install Git, FFmpeg and ffprobe on the computer running ComfyUI. FFmpeg needs the `libx264` encoder and `setts` bitstream filter.
+
+On Ubuntu or Debian with ComfyUI in your home directory, run
 
 ```bash
 sudo apt install git ffmpeg
 cd ~/ComfyUI/custom_nodes
-git clone https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler.git
+git clone https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler.git ComfyUI-SeedVR2-Video-Upscaler-magshawk
 ```
 
-Keep only one copy of the node in custom_nodes. If you installed the ZIP earlier, move that directory outside custom_nodes first. Restart ComfyUI after installation.
+On other systems, run the same `git clone` command from your ComfyUI `custom_nodes` directory. Make sure ComfyUI can find both `ffmpeg` and `ffprobe` on PATH. The destination folder includes the author name for ComfyUI’s source badge.
 
-The example uses [SeedVR2 weights](https://huggingface.co/Comfy-Org/SeedVR2) in these locations.
+## Model downloads
 
-- `models/diffusion_models/seedvr2/seedvr2_3b_nvfp4.safetensors`
-- `models/vae/seedvr2/seedvr2_ema_vae_fp16.safetensors`
+Download **one diffusion model and the VAE**. Create the folders below inside your ComfyUI directory and keep the downloaded filenames unchanged.
+
+| Direct download | Save in | Purpose |
+| --- | --- | --- |
+| [SeedVR2 3B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) | `models/diffusion_models/seedvr2/` | Default for limited VRAM |
+| [SeedVR2 7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors) | `models/diffusion_models/seedvr2/` | Optional larger model for GPUs with more memory |
+| [SeedVR2 EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) | `models/vae/seedvr2/` | Required for either model |
+
+The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy-Org/SeedVR2). Model weights are downloaded separately.
 
 ## First run
 
-1. Import `SeedVR2_Video_Upscaler.json`, choose your own video in **Load Video**, and select the installed model and VAE.
-2. Enable `test_one_part` and click **Run**. Check the server console for the output path.
-3. Inspect the first MP4, then turn off `test_one_part` and run again. Completed parts are reused.
+1. Restart ComfyUI and drag [SeedVR2_Video_Upscaler.json](SeedVR2_Video_Upscaler.json) from the cloned folder onto the canvas.
+2. In **Load Video**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
+3. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and play the first silent segment.
+4. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
 
-| Setting | Default | When to change it |
+## Settings
+
+| Control | Default | What to change |
 | --- | --- | --- |
-| scale | 1.5 | Try 1.25 if you run out of memory. |
-| frames_per_part | 9 | Choose 5, 9, 13, 17 or another multiple of four plus one, up to 65. |
-| tile_size | 256 | Try 128 to reduce VAE memory use. Smaller tiles may leave seams. |
-| job_name | v1 | Change this to start fresh, especially after replacing weights under the same filename. |
+| `scale` | 2.00 | Multiplies width and height. Try 1.50 or 1.25 if a frame is too large. |
+| `frames_per_part` | 9 | Try 5 first if you run out of VRAM. Larger batches can improve consistency. Valid sizes are 5, 9, 13 and so on up to 65. |
+| `tile_size` | 256 | Try 128 if the VAE runs out of memory. Smaller tiles can leave seams. |
+| `test_one_part` | Off | Enable to check the first batch before a full run. |
+| `job_name` | v1 | Change to start a separate job with the same source and settings. |
 
 ## Output and recovery
 
-Each job gets a directory under `output/SeedVR2/<source>_<id>/`. The silent files `part_000001.mp4` and onward remain alongside `final.mp4`, `job.json` and the merge list `parts.txt`. Allow disk space for both the parts and the final video.
+Open `output/SeedVR2/<source>_<id>/final.mp4` on the ComfyUI machine. The folder also contains the silent segments, starting with `part_000001.mp4`, plus `job.json` and the merge list `parts.txt`. Allow space for both the segments and the final MP4.
 
-After an interruption, run with the same input file, filename, models and settings. The node reads the source from the beginning and skips inference for existing parts with the expected frame count. Move a damaged part out of the directory before retrying. Avoid concurrent runs of the same job.
+To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Changing scale, batch size or tile size starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
 
 ## Limits
 
-- Use SDR clips with square pixels and aligned audio and video start times. If FFmpeg reports conflicting frame rates, the node resamples frames during decoding. See [frame timing](GUIDE.md#frame-timing).
-- The output is 8-bit H.264 4:2:0 at CRF 15. The first audio track is encoded to AAC at 192 kb/s. Subtitles and additional tracks are omitted.
-- Each batch after the first uses one previous frame for context. The duplicate is discarded. Detail and brightness can still vary at boundaries.
+- Use SDR footage with square pixels and aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
+- Output is 8-bit H.264 4:2:0 at CRF 15. Joining the parts copies the encoded video. The first audio track is converted to AAC at 192 kb/s. Subtitles and extra tracks are omitted.
+- Adjacent batches share one frame for context. The node discards the duplicate, but detail or brightness may still change at boundaries.
+- This project is experimental. Automated tests exercise the FFmpeg pipeline with a stand-in scaler. GPU memory requirements vary with hardware, model and resolution.
 
 ## Update
 
-```bash
-git -C ~/ComfyUI/custom_nodes/ComfyUI-SeedVR2-Video-Upscaler pull --ff-only
-```
+From the cloned repository directory, run `git pull --ff-only` and restart ComfyUI. Import the updated example workflow to use its new defaults. Saved workflows retain their own settings.
 
-Restart ComfyUI to load changes. Run `python tests/check_parts.py` with NumPy and FFmpeg available to check the media pipeline without a GPU.
+To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.

@@ -33,10 +33,18 @@ def upscale(seq,model,vae,scale,tile):
     return result.detach().cpu().mul(255).round_().clamp_(0,255).byte().numpy()
 
 class SeedVideoParts:
+    DESCRIPTION = (
+        "Unofficial ComfyUI node by magshawk. Upscale video in small batches "
+        "to reduce peak memory use, resume saved segments and merge to MP4.\n\n"
+        "[3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · "
+        "[7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors) · "
+        "[Required VAE](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors)"
+    )
+
     @classmethod
     def INPUT_TYPES(cls):
         return {'required':{'video':('VIDEO',),'model':('MODEL',),'vae':('VAE',),
-          'scale':('FLOAT',{'default':1.5,'min':1.0,'max':4.0,'step':0.05}),
+          'scale':('FLOAT',{'default':2.0,'min':1.0,'max':4.0,'step':0.05}),
           'frames_per_part':('INT',{'default':9,'min':5,'max':65,'step':4}),
           'tile_size':('INT',{'default':256,'min':128,'max':512,'step':64}),
           'test_one_part':('BOOLEAN',{'default':False}),
@@ -71,4 +79,4 @@ class SeedVideoParts:
         return {'ui':{'text':[str(output)]},'result':()}
 
 NODE_CLASS_MAPPINGS={'SeedVideoParts':SeedVideoParts}
-NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 • Upscale Video in Batches (MP4)'}
+NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 Video Upscaler by magshawk'}
