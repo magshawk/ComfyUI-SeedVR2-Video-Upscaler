@@ -12,11 +12,11 @@ def probe(path,count=False):
 def check(path,num):
     stream,_=probe(path,True)
     if int(stream['nb_read_packets'])!=num:
-        raise ValueError(f'Feil antall bilder i {path}. Forventet {num}.')
+        raise ValueError(f'Unexpected frame count in {path}. Expected {num} frames.')
 
 def encode(path,images,fps):
     num,h,w,c=images.shape
-    if c!=3 or images.dtype!=np.uint8 or not num: raise ValueError('Ugyldige bilder')
+    if c!=3 or images.dtype!=np.uint8 or not num: raise ValueError('Expected a nonempty batch of 8-bit RGB frames.')
     tmp=path.with_suffix('.partial.mp4')
     args=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}',
           '-framerate',str(fps),'-i','pipe:0','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
@@ -25,7 +25,7 @@ def encode(path,images,fps):
     with sp.Popen(args,stdin=sp.PIPE) as p:
         for frame in images: p.stdin.write(frame.tobytes())
         p.stdin.close()
-        if p.wait(): raise RuntimeError('FFmpeg kunne ikke skrive delen. Sjekk diskplass og libx264.')
+        if p.wait(): raise RuntimeError('FFmpeg could not save the video segment. Check free disk space and libx264 support.')
     check(tmp,num)
     tmp.replace(path)
 
@@ -40,20 +40,20 @@ def merge(folder,source,files,num,audio,fps):
           '-video_track_timescale',str(fps.numerator*100),'-movflags','+faststart',str(tmp)]
     sp.run(args,check=True)
     check(tmp,num)
-    if audio and not probe(tmp)[1]: raise RuntimeError('Lydsporet mangler')
+    if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
     tmp.replace(folder/'final.mp4')
 
 def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0):
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
-        raise RuntimeError('Installer ffmpeg og ffprobe på ComfyUI-maskinen.')
+        raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
     source=Path(source).resolve(strict=True)
     meta,audio=probe(source)
     if meta.get('color_transfer') in ('smpte2084','arib-std-b67'):
-        raise ValueError('Konverter HDR til SDR først.')
+        raise ValueError('Convert HDR footage to SDR before upscaling.')
     fps=Fraction(meta['avg_frame_rate'])
-    if fps<=0 or fps>240: raise ValueError('Ugyldig FPS')
+    if fps<=0 or fps>240: raise ValueError('Invalid frame rate.')
     if abs(Fraction(meta['r_frame_rate'])/fps-1)>0.001:
-        raise ValueError('Bruk video med konstant bildefrekvens (CFR).')
+        raise ValueError('Use a constant frame rate (CFR) video.')
     w,h=meta['width'],meta['height']
     for side in meta.get('side_data_list',[]):
         if abs(side.get('rotation',0))%180==90: w,h=h,w
@@ -81,7 +81,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 want=size if previous is None else size-1
                 raw=reader.stdout.read(frame_bytes*want)
                 if not raw: break
-                if len(raw)%frame_bytes: raise ValueError('Ufullstendig videobilde')
+                if len(raw)%frame_bytes: raise ValueError('FFmpeg returned an incomplete video frame.')
                 batch=np.frombuffer(raw,np.uint8).reshape(-1,h,w,3)
                 n=len(batch)
                 part=folder/f'part_{len(files)+1:06}.mp4'
@@ -92,9 +92,9 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                     seq=np.concatenate(([previous] if skip else [])+[batch])
                     pad=(1-len(seq))%4
                     if pad: seq=np.concatenate([seq,np.repeat(seq[-1:],pad,axis=0)])
-                    print(f'{part.name} • {n} nye bilder',flush=True)
+                    print(f'{part.name} • {n} new frames',flush=True)
                     out=process(seq)
-                    if len(out)!=len(seq): raise ValueError(f'SeedVR2 ga {len(out)} bilder, ventet {len(seq)}')
+                    if len(out)!=len(seq): raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
                     stop()
                     encode(part,out[skip:skip+n],fps)
                     del out,seq
@@ -105,13 +105,13 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 progress(done,total)
                 if limit and len(files)>=limit and n==want and (not total or done<total):
                     return part
-            if reader.wait(): raise RuntimeError('FFmpeg kunne ikke lese hele videoen')
+            if reader.wait(): raise RuntimeError('FFmpeg could not decode the entire video.')
         finally:
             if reader.poll() is None:
                 reader.terminate()
                 reader.stdout.close()
     if not done or (total and total!=done):
-        raise ValueError(f'Leste {done} bilder, oppgitt antall {total}. Delene ligger i {folder}')
+        raise ValueError(f'Decoded {done} frames. Expected {total}. Saved segments are in {folder}.')
     stop()
     merge(folder,source,files,done,audio,fps)
     return folder/'final.mp4'
