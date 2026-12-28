@@ -57,7 +57,9 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 
 ## Output and recovery
 
-Open `output/SeedVR2/<source>_<id>/final.mp4` on the ComfyUI machine. The folder also contains the silent segments, starting with `part_000001.mp4`, plus `job.json` and the merge list `parts.txt`. Allow space for both the segments and the final MP4.
+The node saves and merges video directly. No Video Combine node is needed. Open `output/SeedVR2/<source>_<id>/final.mp4` on the ComfyUI machine. The folder also contains the silent segments, starting with `part_000001.mp4`, plus `job.json` and the merge list `parts.txt`. Allow space for both the segments and the final MP4.
+
+The console prints the saved path after `SeedVR2 complete`. The node reports a text path to ComfyUI. Whether a file appears in Assets depends on output scanning. If you enabled `test_one_part`, look for `part_000001.mp4` instead of a merged movie on longer clips.
 
 To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Changing scale, batch size or tile size starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
 
@@ -73,3 +75,7 @@ To resume, run again with the same file, filename, models and settings. The node
 From the cloned repository directory, run `git pull --ff-only` and restart ComfyUI. Import the updated example workflow to use its new defaults. Saved workflows retain their own settings.
 
 To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.
+
+## License and credits
+
+The original code and documentation in this project are licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). The example workflow is provided under the MIT license, with the original Comfy Org notice preserved in [Third-party notices](THIRD_PARTY_NOTICES.md). Model files and external dependencies are distributed separately under their own terms.
