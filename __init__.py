@@ -9,7 +9,7 @@ from .parts import run
 
 def call(name,**kwargs):
     cls=nodes.NODE_CLASS_MAPPINGS.get(name)
-    if cls is None: raise RuntimeError(f'ComfyUI mangler {name}')
+    if cls is None: raise RuntimeError(f'Required ComfyUI node is missing: {name}')
     if hasattr(cls,'execute'):
         val=cls.execute(**kwargs)
     else:
@@ -50,9 +50,9 @@ class SeedVideoParts:
     def IS_CHANGED(cls,**kwargs): return float('nan')
 
     def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None):
-        if frames_per_part%4!=1: raise ValueError('Velg 5, 9, 13, 17 osv.')
+        if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
         path=video.get_stream_source()
-        if not isinstance(path,(str,os.PathLike)): raise ValueError('Koble Load Video direkte til noden.')
+        if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
         settings=dict(scale=scale,tile=tile_size,name=job_name)
         if prompt and str(unique_id) in prompt:
             inputs=prompt[str(unique_id)]['inputs']
@@ -67,8 +67,8 @@ class SeedVideoParts:
                    lambda seq:upscale(seq,model,vae,scale,tile_size),
                    mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0)
         bar.update_absolute(1000,1000)
-        print(f'SeedVR2 ferdig: {output}',flush=True)
+        print(f'SeedVR2 complete: {output}',flush=True)
         return {'ui':{'text':[str(output)]},'result':()}
 
 NODE_CLASS_MAPPINGS={'SeedVideoParts':SeedVideoParts}
-NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 • Del opp og lagre MP4'}
+NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 • Upscale Video in Batches (MP4)'}
