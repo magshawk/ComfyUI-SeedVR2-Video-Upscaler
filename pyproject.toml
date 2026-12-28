@@ -1,0 +1,14 @@
+[project]
+name = "magshawk-seedvr2-video-upscaler"
+version = "1.0.0"
+description = "Upscale video in small, resumable SeedVR2 batches with lossless FFV1 or disk-saving H.264 intermediates."
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler"
+Documentation = "https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler/blob/main/GUIDE.md"
+
+[tool.comfy]
+PublisherId = "magshawk"
+DisplayName = "SeedVR2 Video Upscaler by magshawk"

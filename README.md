@@ -6,6 +6,10 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 [Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Troubleshooting](GUIDE.md)
 
+![ComfyUI workflow connecting Load Video, the SeedVR2 model and VAE to the upscaler and Save Video](docs/workflow.png)
+
+*Version 1.0.0 · Compact example layout rendered in the ComfyUI frontend. Video previews are empty.*
+
 ## How it saves memory
 
 Loading and resizing every frame of a long video at once can exhaust system RAM. Processing too many frames together can also exhaust VRAM. This node limits the number of frames in each batch and uses tiled VAE encoding and decoding. Longer videos take more time and disk space, while the batch size stays fixed.
