@@ -28,13 +28,13 @@ On other systems, run the same `git clone` command from your ComfyUI `custom_nod
 
 ## Model downloads
 
-Download **one diffusion model and the VAE**. Create the folders below inside your ComfyUI directory and keep the downloaded filenames unchanged.
+Download **one diffusion model and the VAE**. Save the files in the folders below inside your ComfyUI directory. If you use subfolders, select your files in the two loader nodes.
 
 | Direct download | Save in | Purpose |
 | --- | --- | --- |
-| [SeedVR2 3B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) | `models/diffusion_models/seedvr2/` | Default for limited VRAM |
-| [SeedVR2 7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors) | `models/diffusion_models/seedvr2/` | Optional larger model for GPUs with more memory |
-| [SeedVR2 EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) | `models/vae/seedvr2/` | Required for either model |
+| [SeedVR2 3B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) | `models/diffusion_models/` | Default for limited VRAM |
+| [SeedVR2 7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors) | `models/diffusion_models/` | Optional larger model for GPUs with more memory |
+| [SeedVR2 EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) | `models/vae/` | Required for either model |
 
 The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy-Org/SeedVR2). Model weights are downloaded separately.
 
