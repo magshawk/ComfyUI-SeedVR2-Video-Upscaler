@@ -6,7 +6,8 @@ import comfy.utils
 import comfy.model_management as mm
 import nodes
 from comfy_api.latest import InputImpl, io, ui
-from .parts import run
+from .parts import run, preview_file
+import numpy as np
 
 def call(name,**kwargs):
     cls=nodes.NODE_CLASS_MAPPINGS.get(name)
@@ -17,7 +18,7 @@ def call(name,**kwargs):
         val=getattr(cls(),cls.FUNCTION)(**kwargs)
     return getattr(val,'result',val)
 
-def upscale(seq,model,vae,scale,tile):
+def upscale(seq,model,vae,scale,tile,save_disk_space=False):
     data=torch.from_numpy(seq).float().div_(255)
     h,w=data.shape[1:3]
     resized=comfy.utils.common_upscale(data.movedim(-1,1),round(w*scale),round(h*scale),'lanczos','disabled').movedim(1,-1)
@@ -31,12 +32,19 @@ def upscale(seq,model,vae,scale,tile):
     del latent,pos,neg
     decoded=call('VAEDecodeTiled',samples=samples,**params)[0]
     result=call('SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
-    return result.detach().cpu().mul(255).round_().clamp_(0,255).byte().numpy()
+    # Quantize directly from the model. Process a frame at a time to avoid
+    # allocating another full float32 batch. Never scale half precision by 65535.
+    dtype = np.uint8 if save_disk_space else np.uint16
+    pixels = np.empty(tuple(result.shape), dtype=dtype)
+    for index, frame in enumerate(result.detach()):
+        values = frame.to(device='cpu', dtype=torch.float32)
+        pixels[index] = values.clamp(0, 1).mul_(np.iinfo(dtype).max).round_().numpy()
+    return pixels
 
 class SeedVideoParts:
     DESCRIPTION = (
         "Unofficial ComfyUI node by magshawk. Upscale video in small batches "
-        "to reduce peak memory use, resume saved segments and merge to MP4.\n\n"
+        "to reduce peak memory use, resume saved segments and output lossless FFV1 or smaller H.264 files.\n\n"
         "[3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · "
         "[7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors) · "
         "[Required VAE](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors)"
@@ -51,7 +59,11 @@ class SeedVideoParts:
           'test_one_part':('BOOLEAN',{'default':False}),
           'job_name':('STRING',{'default':'v1'})},
           'optional':{'delete_parts_after_merge':('BOOLEAN',{'default':False,
-              'tooltip':'Delete only the merged segments after verifying final.mp4. The master is kept even if a downstream export fails.'})},
+              'tooltip':'Delete only the merged segments after verifying the master. The master is kept even if a downstream export fails.'}),
+             'save_disk_space':('BOOLEAN',{'default':False,
+                 'tooltip':'Off: lossless 16-bit RGB FFV1 in MKV. On: smaller 8-bit H.264 MP4 segments and master.'}),
+             'mp4_crf':('INT',{'default':15,'min':15,'max':20,'step':1,
+                 'tooltip':'Only used with save_disk_space. 15 gives higher quality. 20 makes smaller files.'})},
           'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID'}}
     RETURN_TYPES=('VIDEO',)
     RETURN_NAMES=('video',)
@@ -61,7 +73,8 @@ class SeedVideoParts:
     @classmethod
     def IS_CHANGED(cls,**kwargs): return float('nan')
 
-    def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False):
+    def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False,
+             save_disk_space=False,mp4_crf=15):
         if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
@@ -76,15 +89,18 @@ class SeedVideoParts:
             if total: bar.update_absolute(min(999,int(1000*done/total)),1000)
             print(f'SeedVR2: {done}/{total or "?"}',flush=True)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
-                   lambda seq:upscale(seq,model,vae,scale,tile_size),
+                   lambda seq:upscale(seq,model,vae,scale,tile_size,save_disk_space),
                    mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
-                   delete_parts=delete_parts_after_merge)
+                   delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf)
+        display = preview_file(output)
         bar.update_absolute(1000,1000)
         print(f'SeedVR2 complete: {output}',flush=True)
         relative = output.relative_to(Path(folder_paths.get_output_directory()) / 'SeedVR2')
         subfolder = (Path('SeedVR2') / relative.parent).as_posix()
-        saved = ui.SavedResult(output.name, subfolder, io.FolderType.output)
-        preview = ui.PreviewVideo([saved]).as_dict()
+        preview = {}
+        if display is not None:
+            saved = ui.SavedResult(display.name, subfolder, io.FolderType.output)
+            preview = ui.PreviewVideo([saved]).as_dict()
         preview['text'] = [str(output)]
         return {'ui': preview, 'result': (InputImpl.VideoFromFile(str(output)),)}
 

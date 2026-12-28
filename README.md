@@ -2,7 +2,7 @@
 
 **An unofficial community node and example workflow by [magshawk](https://github.com/magshawk).** This project is independent of the [SeedVR2 team](https://github.com/ByteDance-Seed/SeedVR) and ComfyUI.
 
-Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a time, runs SeedVR2 on that batch, and saves each finished segment to disk. FFmpeg joins the segments into a single MP4 and adds the first audio track from the source. You can resume after an interruption.
+Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a time, runs SeedVR2 on that batch, and saves each finished segment to disk. FFmpeg joins the segments into a master file and adds the first audio track from the source. You can resume after an interruption.
 
 [Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Troubleshooting](GUIDE.md)
 
@@ -14,7 +14,7 @@ The model and a single batch still need to fit. At **2×**, a 1280 × 720 clip b
 
 ## Install
 
-Use ComfyUI with native SeedVR2 support. The node uses ComfyUI’s PyTorch and NumPy environment. Install Git, FFmpeg and ffprobe on the computer running ComfyUI. FFmpeg needs the `libx264` encoder and `setts` bitstream filter.
+Use ComfyUI with native SeedVR2 support. The node uses ComfyUI’s PyTorch and NumPy environment. Install Git, FFmpeg and ffprobe on the computer running ComfyUI. FFmpeg needs the `ffv1` and `libx264` encoders and `setts` bitstream filter.
 
 On Ubuntu or Debian with ComfyUI in your home directory, run
 
@@ -43,8 +43,19 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 1. Restart ComfyUI and drag [SeedVR2_Video_Upscaler.json](SeedVR2_Video_Upscaler.json) from the cloned folder onto the canvas.
 2. In **Load Video**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
 3. In **Save Video**, set `filename_prefix` (for example `video/MyClip`) and choose a format and codec. Leave both on `auto` for MP4. The video carries its own timing and audio.
-4. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and play the first silent segment.
+4. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and inspect the first silent preview.
 5. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
+
+## Quality and disk space
+
+Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the 16-bit RGB samples produced from the model output through segment storage and merging. Turn it on for high-quality H.264 when space is limited. The switch controls the parts and the master independently of your **Save Video** export.
+
+| Mode | Segments and master | First audio track |
+| --- | --- | --- |
+| Off (default) | FFV1, 16-bit RGB, MKV | Decoded 32-bit float PCM |
+| On | H.264, 8-bit 4:2:0, MP4 | Copy AAC when available, otherwise encode AAC at 192 kb/s |
+
+**Upgrading from an MP4-only release?** To resume old parts, turn on `save_disk_space` and keep `mp4_crf` at 15. Lossless jobs use separate folders.
 
 ## Settings
 
@@ -55,24 +66,26 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 | `tile_size` | 256 | Try 128 if the VAE runs out of memory. Smaller tiles can leave seams. |
 | `test_one_part` | Off | Enable to check the first batch before a full run. |
 | `job_name` | v1 | Change to start a separate job with the same source and settings. |
-| `delete_parts_after_merge` | Off | Remove the job’s silent segments after verifying the merged MP4. Test runs always keep segments. |
+| `delete_parts_after_merge` | Off | Remove the job’s silent segments after verifying the merged master. Test runs always keep segments. |
+| `save_disk_space` | Off | Switch to smaller, lossy MP4 intermediates. |
+| `mp4_crf` | 15 | MP4 mode only. Use 15 for quality or up to 20 for smaller files. |
 
 ## Output and recovery
 
 The upscaler works on its own or with any node that accepts a **VIDEO** input. The example connects it to ComfyUI’s built-in **Save Video**. There is no need to split the video into frames or enter a frame rate.
 
-- **Master:** `output/SeedVR2/<source>_<id>/final.mp4` stays in the job folder. The upscaler reports this file for preview and asset registration in ComfyUI. A test on a longer clip returns the first silent segment instead.
+- **Master:** `output/SeedVR2/<source>_<id>/final.mkv` (or `final.mp4` in disk-saving mode) feeds the VIDEO output. In lossless mode the node creates a separate `final.preview.mp4` for browser playback. A test on a longer clip returns the first silent segment instead.
 - **Optional export:** Save Video writes a second file, such as `output/video/SeedVR2_00001_.mp4`. ComfyUI adds the counter and extension. Remove Save Video if you only need the master.
-- **Segments:** The job folder keeps `part_000001.mp4` and subsequent parts by default. With cleanup enabled the node checks the master’s frame count, audio presence and decodability before deleting the merged segments. Cleanup happens **before** downstream export. The master remains available if that export fails.
+- **Segments:** The job folder keeps `part_000001.mkv` (or `part_000001.mp4`) and subsequent parts by default. With cleanup enabled the node checks the master’s frame count, audio presence and decodability before deleting the merged segments. Cleanup happens **before** downstream export. The master remains available if that export fails.
 
-Reserve space for the parts, master and optional export. See [export choices and previews](GUIDE.md#export-and-preview) for details.
+Reserve space for the parts, master, preview and optional export. The parts and master coexist during the merge even with automatic cleanup enabled. See [export choices and previews](GUIDE.md#export-and-preview) for details.
 
 To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Changing scale, batch size or tile size starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
 
 ## Limits
 
 - Use SDR footage with square pixels and aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
-- The master is 8-bit H.264 4:2:0 at CRF 15. Joining the parts copies the encoded video. The first audio track is converted to AAC at 192 kb/s. Subtitles and extra tracks are omitted.
+- Lossless refers to intermediate storage. The source is decoded to 8-bit RGB for model input, and the model output is clipped to [0, 1] and quantized to 16-bit RGB in FFV1 mode. The final export may reduce precision or use lossy compression. Subtitles and extra tracks are omitted.
 - Adjacent batches share one frame for context. The node discards the duplicate, but detail or brightness may still change at boundaries.
 - This project is experimental. Automated tests exercise the FFmpeg pipeline with a stand-in scaler. GPU memory requirements vary with hardware, model and resolution.
 

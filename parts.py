@@ -14,30 +14,64 @@ def check(path,num):
     if int(stream['nb_read_packets'])!=num:
         raise ValueError(f'Unexpected frame count in {path}. Expected {num} frames.')
 
-def encode(path,images,fps):
-    num,h,w,c=images.shape
-    if c!=3 or images.dtype!=np.uint8 or not num: raise ValueError('Expected a nonempty batch of 8-bit RGB frames.')
-    tmp=path.with_suffix('.partial.mp4')
-    args=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}',
-          '-framerate',str(fps),'-i','pipe:0','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
-          '-c:v','libx264','-pix_fmt','yuv420p','-threads','3','-preset','fast','-crf','15',
-          '-bf','0','-video_track_timescale',str(fps.numerator*100),str(tmp)]
-    with sp.Popen(args,stdin=sp.PIPE) as p:
-        for frame in images: p.stdin.write(frame.tobytes())
-        p.stdin.close()
-        if p.wait(): raise RuntimeError('FFmpeg could not save the video segment. Check free disk space and libx264 support.')
-    check(tmp,num)
+def encode(path, images, fps, crf=15):
+    num, h, w, c = images.shape
+    lossless = path.suffix == '.mkv'
+    if c != 3 or not num or images.dtype not in (np.uint8, np.uint16):
+        raise ValueError('Expected a nonempty batch of RGB frames.')
+    tmp = path.with_suffix('.partial' + path.suffix)
+    pixel_format = 'gbrp16le' if lossless else 'rgb24'
+    args = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', pixel_format,
+            '-s', f'{w}x{h}', '-framerate', str(fps), '-i', 'pipe:0', '-threads', '3']
+    if lossless:
+        args += ['-c:v', 'ffv1', '-level', '3', '-slicecrc', '1', '-pix_fmt', pixel_format]
+    else:
+        args += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264',
+                 '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', str(crf),
+                 '-bf', '0', '-video_track_timescale', str(fps.numerator * 100)]
+    with sp.Popen(args + [str(tmp)], stdin=sp.PIPE) as proc:
+        for frame in images:
+            if lossless:
+                # Write native G, B, R planes, avoiding any RGB-to-YUV conversion.
+                for channel in (1, 2, 0):
+                    plane = frame[:, :, channel].astype('<u2', copy=False)
+                    if frame.dtype == np.uint8:
+                        plane = plane * 257
+                    proc.stdin.write(plane.tobytes())
+            else:
+                if frame.dtype != np.uint8:
+                    raise ValueError('MP4 expects 8-bit RGB.')
+                proc.stdin.write(frame.tobytes())
+        proc.stdin.close()
+        if proc.wait():
+            raise RuntimeError('FFmpeg could not save the segment. Check disk space and codecs.')
+    check(tmp, num)
     tmp.replace(path)
 
+
 def merge(folder,source,files,num,audio,fps,verify_decode=False):
-    tick=fps.denominator*100
+    ext = files[0].suffix
     listing=folder/'parts.txt'
     listing.write_text(''.join(f"file '{f.name}'\n" for f in files))
-    tmp=folder/'final.partial.mp4'
+    tmp = folder / ('final.partial' + ext)
     args=['ffmpeg','-v','error','-nostdin','-y','-f','concat','-safe','1','-i',str(listing),
-          '-i',str(source),'-map','0:v:0','-map','1:a:0?','-c:v','copy','-c:a','aac','-b:a','192k',
-          '-bsf:v',f'setts=pts=N*{tick}:dts=N*{tick}:duration={tick}',
-          '-video_track_timescale',str(fps.numerator*100),'-movflags','+faststart',str(tmp)]
+          '-i',str(source),'-map','0:v:0','-map','1:a:0?','-c:v','copy']
+    if ext == '.mkv':
+        # Matroska timestamps have millisecond precision. Round absolute positions
+        # instead of accumulating rounding errors from individual segment lengths.
+        tick = f'1000*{fps.denominator}/{fps.numerator}'
+        pts = f'round(N*{tick})'
+        args += ['-bsf:v', f'setts=pts={pts}:dts={pts}:duration=round((N+1)*{tick})-{pts}',
+                 '-c:a', 'pcm_f32le']
+    else:
+        tick = fps.denominator * 100
+        args += ['-bsf:v', f'setts=pts=N*{tick}:dts=N*{tick}:duration={tick}',
+                 '-video_track_timescale', str(fps.numerator*100), '-movflags', '+faststart']
+        if audio:
+            codec = sp.check_output(['ffprobe','-v','error','-select_streams','a:0',
+                '-show_entries','stream=codec_name','-of','csv=p=0',str(source)], text=True).strip()
+            args += ['-c:a','copy'] if codec == 'aac' else ['-c:a','aac','-b:a','192k']
+    args.append(str(tmp))
     sp.run(args,check=True)
     check(tmp,num)
     if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
@@ -45,7 +79,7 @@ def merge(folder,source,files,num,audio,fps,verify_decode=False):
         # Decode the candidate to a null sink before replacing a good master.
         sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', '-i', str(tmp),
                 '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], check=True)
-    tmp.replace(folder/'final.mp4')
+    tmp.replace(folder / ('final' + ext))
 
 
 def master_info(path, frames):
@@ -53,10 +87,9 @@ def master_info(path, frames):
     return dict(frames=frames, size=stat.st_size, modified_ns=stat.st_mtime_ns)
 
 
-def reusable_master(folder, audio):
+def reusable_master(folder, audio, path):
     """A verified master survives segment cleanup and can feed another export."""
     marker = folder / 'cleaned.json'
-    path = folder / 'final.mp4'
     if not marker.is_file() or not path.is_file() or path.is_symlink():
         return None
     try:
@@ -71,10 +104,10 @@ def reusable_master(folder, audio):
     return path
 
 
-def remove_segments(folder, files, frames):
+def remove_segments(folder, files, frames, master):
     # Only unlink the exact segments used in this merge. Never use a glob.
     tmp = folder / 'cleaned.partial.json'
-    tmp.write_text(json.dumps(master_info(folder / 'final.mp4', frames)))
+    tmp.write_text(json.dumps(master_info(master, frames)))
     tmp.replace(folder / 'cleaned.json')
     for path in files:
         try:
@@ -104,7 +137,8 @@ def output_rate(meta):
     return fps, avg is None or base is None or abs(base / avg - 1) > Fraction(1, 1000)
 
 
-def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False):
+def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False,
+        save_disk_space=False,mp4_crf=15):
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
     source=Path(source).resolve(strict=True)
@@ -116,6 +150,12 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     for side in meta.get('side_data_list',[]):
         if abs(side.get('rotation',0))%180==90: w,h=h,w
     conf=dict(version=1,file=source.name,frames=size,settings=settings,fps=str(fps))
+    ext = '.mp4' if save_disk_space else '.mkv'
+    if not save_disk_space:
+        conf['intermediate'] = 'ffv1-gbrp16le-v1'
+    elif mp4_crf != 15:
+        conf['intermediate'] = f'h264-crf{mp4_crf}'
+    # CRF 15 deliberately keeps the original job ID for existing MP4 segments.
     if normalize:
         conf['timing'] = 'cfr-v1'
         print(f"SeedVR2: normalizing timestamps to {float(fps):.6g} fps "
@@ -126,8 +166,9 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
             stop();key.update(buf)
     folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
     folder.mkdir(parents=True,exist_ok=True)
-    if not limit and not (folder / 'part_000001.mp4').exists():
-        master = reusable_master(folder, audio)
+    master_path = folder / ('final' + ext)
+    if not limit and not (folder / ('part_000001' + ext)).exists():
+        master = reusable_master(folder, audio, master_path)
         if master is not None:
             print(f'SeedVR2: reusing verified master {master}', flush=True)
             return master
@@ -156,7 +197,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 if len(raw)%frame_bytes: raise ValueError('FFmpeg returned an incomplete video frame.')
                 batch=np.frombuffer(raw,np.uint8).reshape(-1,h,w,3)
                 n=len(batch)
-                part=folder/f'part_{len(files)+1:06}.mp4'
+                part=folder/f'part_{len(files)+1:06}{ext}'
                 if part.exists():
                     check(part,n)
                 else:
@@ -168,7 +209,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                     out=process(seq)
                     if len(out)!=len(seq): raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
                     stop()
-                    encode(part,out[skip:skip+n],fps)
+                    encode(part,out[skip:skip+n],fps,mp4_crf)
                     del out,seq
                 previous=batch[-1:].copy()
                 del raw,batch
@@ -189,7 +230,29 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     merge(folder, source, files, done, audio, fps, verify_decode=cleanup)
     if cleanup:
         stop()
-        remove_segments(folder, files, done)
+        remove_segments(folder, files, done, master_path)
     else:
         (folder / 'cleaned.json').unlink(missing_ok=True)
-    return folder/'final.mp4'
+    return master_path
+
+
+def preview_file(master):
+    """Return an inexpensive browser preview. Never feed this to the VIDEO socket."""
+    if master.suffix == '.mp4':
+        return master
+    preview = master.with_suffix('.preview.mp4')
+    if preview.is_file() and preview.stat().st_mtime_ns >= master.stat().st_mtime_ns:
+        return preview
+    tmp = preview.with_suffix('.partial.mp4')
+    try:
+        sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', '-i', str(master),
+                '-map', '0:v:0', '-map', '0:a:0?', '-vf',
+                "scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                '-c:v', 'libx264', '-threads', '3', '-preset', 'veryfast', '-crf', '24',
+                '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
+                str(tmp)], check=True)
+        tmp.replace(preview)
+        return preview
+    except (OSError, sp.CalledProcessError) as error:
+        print(f'SeedVR2: preview unavailable ({error}). Master saved at {master}', flush=True)
+        return None

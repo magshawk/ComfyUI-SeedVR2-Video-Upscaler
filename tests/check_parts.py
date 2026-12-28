@@ -49,13 +49,14 @@ with TemporaryDirectory() as tmp:
     seen = []
     args = [src, Path(tmp)/'jobs', {}, 9, fn]
     first = run(*args, limit=1)
-    assert first.name == 'part_000001.mp4'
+    assert first.name == 'part_000001.mkv'
     out = run(*args)
-    video, sound = probe(out)
+    video, sound = probe(out, True)
     assert sound and Fraction(video['avg_frame_rate']) == rate
-    assert abs(float(video['duration']) - 2) <= 1 / float(rate)
-    assert len(seen) == (int(video['nb_frames']) - 1 + 7) // 8
-    print('OK variable frame rate', rate, video['duration'])
+    duration = float(sp.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(out)]))
+    assert abs(duration - 2) <= 1 / float(rate)
+    assert len(seen) == (int(video['nb_read_packets']) - 1 + 7) // 8
+    print('OK variable frame rate', rate, duration)
 
 # Cleanup is opt-in, excludes previews and unrelated files, and must never run
 # on a failed validation. A later export can use the verified file directly.
@@ -69,12 +70,12 @@ with TemporaryDirectory() as tmp:
     seen = []
     args = [src, Path(tmp) / 'jobs', {}, 9, fn]
     preview = run(*args, limit=1, delete_parts=True)
-    assert preview.is_file() and preview.name == 'part_000001.mp4'
+    assert preview.is_file() and preview.name == 'part_000001.mkv'
     master = run(*args)
     original = master.read_bytes()
-    segments = sorted(master.parent.glob('part_*.mp4'))
+    segments = sorted(master.parent.glob('part_*.mkv'))
     assert len(segments) == 2
-    unrelated = master.with_name('part_999999.mp4')
+    unrelated = master.with_name('part_999999.mkv')
     unrelated.write_bytes(b'keep')
     real_run = sp.run
 
@@ -100,3 +101,49 @@ with TemporaryDirectory() as tmp:
     master.unlink()
     assert run(*args) == master and len(seen) == 4
     print('OK cleanup, verification failure, re-export and missing master')
+
+# Compare every color sample across multiple lossless segments, including the tail.
+import numpy as np
+from parts import preview_file
+
+with TemporaryDirectory() as tmp:
+    src = Path(tmp) / 'clip.mp4'
+    sp.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+            'testsrc2=size=96x64:rate=24000/1001:duration=1', '-f', 'lavfi', '-i',
+            'sine=duration=1', '-c:v', 'libx264', '-c:a', 'aac', str(src)], check=True)
+    frames = []
+    def pattern(batch):
+        # The first four low bits would disappear in an 8-bit pipeline.
+        result = np.random.default_rng(7).integers(0, 65536, batch.shape, dtype=np.uint16)
+        frames.extend(result[1 if frames else 0:])
+        return result
+
+    args = [src, Path(tmp)/'jobs', {}, 9]
+    master = run(*args, pattern)
+    assert master.name == 'final.mkv'
+    stream, sound = probe(master)
+    assert sound and stream['codec_name'] == 'ffv1' and stream['pix_fmt'] == 'gbrp16le'
+    raw = sp.check_output(['ffmpeg','-v','error','-i',str(master),'-vsync','0',
+                           '-f','rawvideo','-pix_fmt','gbrp16le','pipe:1'])
+    decoded = np.frombuffer(raw, '<u2').reshape(-1,3,64,96).transpose(0,2,3,1)
+    assert decoded.shape[0] == 24
+    np.testing.assert_array_equal(decoded[:,:,:,[2,0,1]], frames[:24])
+    pts = sp.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries',
+                           'packet=pts_time','-of','csv=p=0',str(master)], text=True)
+    np.testing.assert_allclose([float(t) for t in pts.splitlines()], np.arange(24)*1001/24000, atol=0.00051)
+    def audio_samples(file):
+        return sp.check_output(['ffmpeg','-v','error','-i',str(file),'-map','0:a:0','-f','f32le','pipe:1'])
+    assert audio_samples(src) == audio_samples(master)
+    preview = preview_file(master)
+    assert preview != master and probe(preview)[0]['codec_name'] == 'h264'
+    print('OK exact 16-bit RGB, audio, fractional timestamps and browser preview')
+    mp4 = run(*args, fn, save_disk_space=True)
+    small = run(*args, fn, save_disk_space=True, mp4_crf=20, delete_parts=True)
+    assert len({master.parent, mp4.parent, small.parent}) == 3
+    for path in [mp4, small]:
+        assert path.name == 'final.mp4' and preview_file(path) == path
+        assert probe(path)[0]['codec_name'] == 'h264' and probe(path)[1]
+        check(path, 24)
+    assert not list(small.parent.glob('part_*.mp4'))
+    assert list(mp4.parent.glob('part_*.mp4'))
+    print('OK MP4 CRF 15/20 and separate caches')

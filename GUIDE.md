@@ -6,21 +6,25 @@ Follow the [installation instructions](README.md#install), restart ComfyUI and i
 
 Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the video preview on the node, or open the saved MP4 directly. Save Video also exports the test result if connected.
 
-To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a final MP4.
+To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a complete master.
 
 ## Export and preview
 
-The `video` output points to the saved file. You can use it without loading the whole clip into memory. The upscaler also runs as a standalone output node. Existing workflows can keep the output unconnected.
+The `video` output points to the full-resolution master. With **save_disk_space** off, the FFV1 master and all segments use MKV. ComfyUI receives a separate H.264 preview up to 960 × 540 for display. The preview may look softer than the actual file. If it fails to encode, the master remains available.
 
-- **Save Video** is the simplest way to name a file. Set `filename_prefix` to a name or relative path without an extension. The example uses `video/SeedVR2`. Available formats and codecs depend on your ComfyUI build. ComfyUI 0.49.2 includes MP4, MKV, WebM and MOV. Changing codec can take extra time and introduce another lossy encode. Exporting to ProRes cannot recover detail lost in the H.264 master.
+For a ProRes export, leave **save_disk_space** off and select MOV with ProRes in **Save Video**. Keep the MKV master for further editing or re-export. For less disk use, switch **save_disk_space** on. This creates H.264 video before export, so later conversion to ProRes cannot recover discarded information. Changing the intermediate format or active CRF starts a separate job. In FFV1 mode the CRF control is ignored.
+
+The output is file-backed. You can use it without loading the whole clip into memory. The upscaler also runs as a standalone output node. Existing workflows can keep the output unconnected.
+
+- **Save Video** is the simplest way to name a file. Set `filename_prefix` to a name or relative path without an extension. The example uses `video/SeedVR2`. Available formats and codecs depend on your ComfyUI build. ComfyUI 0.49.2 includes MP4, MKV, WebM and MOV. Changing codec can take extra time and introduce another lossy encode.
 - **Other nodes** can take the same VIDEO output. If a node expects IMAGE batches, Get Video Components can decode the entire video into RAM. Avoid that route for long clips on memory-constrained systems.
-- **Assets** and inline previews depend on your ComfyUI version and settings. The upscaler reports the file using ComfyUI’s video preview format. The master and a separate export may both appear. An output folder scan may also find individual segments. Use the console path if the preview is unavailable.
+- **Assets** and inline previews depend on your ComfyUI version and settings. The upscaler reports the file using ComfyUI’s video preview format. The browser preview and a separate export may both appear. An output folder scan may also find individual segments. Use the console path if the preview is unavailable.
 
 ## Automatic cleanup
 
 Leave `delete_parts_after_merge` off to retain all segments. Turning it on adds a full decode check and removes only the segments used in the verified merge. A failed merge or validation keeps the segments. Tests never trigger cleanup. The original input, master, job metadata and unrelated files are preserved.
 
-After cleanup, `cleaned.json` identifies the verified master so you can change export settings without repeating SeedVR2 inference. Keep it alongside `final.mp4`. If the master is missing or changed, the next full run may upscale again. Use a new `job_name` to deliberately start fresh. Manual merging requires retained segments.
+After cleanup, `cleaned.json` identifies the verified master so you can change export settings without repeating SeedVR2 inference. Keep it alongside `final.mkv` or `final.mp4`. If the master is missing or changed, the next full run may upscale again. Use a new `job_name` to deliberately start fresh. Manual merging requires retained segments.
 
 ## Tune memory use
 
@@ -44,7 +48,13 @@ Change `job_name` after replacing model weights under the same filename or to st
 
 ## Merge manually
 
-If only the merge failed, rerun the job first. You can also run the following command from the job folder once all segments and `parts.txt` are present. Replace the source path with your original video.
+If only the merge failed, rerun the job first. You can also run the following command from the job folder once all segments and `parts.txt` are present. Replace the source path with your original video. For FFV1 segments use MKV with PCM audio.
+
+```bash
+ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a pcm_f32le manual.mkv
+```
+
+For H.264 segments use MP4.
 
 ```bash
 ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4

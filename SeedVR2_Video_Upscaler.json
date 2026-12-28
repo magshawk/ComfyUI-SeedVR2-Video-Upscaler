@@ -1,6 +1,6 @@
 {
   "id": "86d96258-6d15-4a41-bb34-22dfb78f084d",
-  "revision": 2,
+  "revision": 3,
   "last_node_id": 127,
   "last_link_id": 4,
   "nodes": [
@@ -151,11 +151,11 @@
       "type": "MarkdownNote",
       "pos": [
         390,
-        635
+        680
       ],
       "size": [
         815,
-        390
+        490
       ],
       "flags": {},
       "order": 3,
@@ -171,10 +171,10 @@
       "outputs": [],
       "title": "SeedVR2 Video Upscaler by magshawk • Quick start",
       "widgets_values": [
-        "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. Open `final.mp4` for the merged video.\n\n**Export** · Set the filename prefix and format in **Save Video**. Remove that node to keep only the built-in output. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/seedvr2/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/seedvr2/`"
+        "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). The MP4 preview is for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Remove that node to keep only the built-in output. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/seedvr2/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/seedvr2/`"
       ],
       "widgets_values_named": {
-        "text": "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. Open `final.mp4` for the merged video.\n\n**Export** · Set the filename prefix and format in **Save Video**. Remove that node to keep only the built-in output. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/seedvr2/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/seedvr2/`"
+        "text": "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). The MP4 preview is for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Remove that node to keep only the built-in output. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/seedvr2/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/seedvr2/`"
       },
       "color": "#222",
       "bgcolor": "#000"
@@ -188,7 +188,7 @@
       ],
       "size": [
         410,
-        560
+        612
       ],
       "flags": {},
       "order": 4,
@@ -228,7 +228,9 @@
         256,
         false,
         "v1",
-        false
+        false,
+        false,
+        15
       ],
       "widgets_values_named": {
         "scale": 2,
@@ -236,7 +238,9 @@
         "tile_size": 256,
         "test_one_part": false,
         "job_name": "v1",
-        "delete_parts_after_merge": false
+        "delete_parts_after_merge": false,
+        "save_disk_space": false,
+        "mp4_crf": 15
       }
     },
     {
