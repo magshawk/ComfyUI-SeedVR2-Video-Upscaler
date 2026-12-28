@@ -1,8 +1,8 @@
-# ComfyUI SeedVR2 Deler
+# SeedVR2 Video Upscaler for ComfyUI
 
 Upscale long videos in small batches and resume after an interruption. The node reads one batch at a time, saves each completed part as a playable MP4, then joins the parts without encoding the video a second time.
 
-[ Norsk veiledning ](LES_MEG.md) · [Example workflow](SeedVR2_Deler.json)
+[Usage and troubleshooting](GUIDE.md) · [Example workflow](SeedVR2_Video_Upscaler.json)
 
 **Experimental.** The FFmpeg pipeline has been tested with synthetic clips and a stand-in scaler. The ComfyUI integration and GPU memory requirements still need verification.
 
@@ -13,7 +13,7 @@ Use a ComfyUI build with native SeedVR2 support. Install FFmpeg and ffprobe on t
 ```bash
 sudo apt install git ffmpeg
 cd ~/ComfyUI/custom_nodes
-git clone https://github.com/magnus589/ComfyUI-SeedVR2-Deler.git
+git clone https://github.com/magnus589/ComfyUI-SeedVR2-Video-Upscaler.git
 ```
 
 Keep only one copy of the node in custom_nodes. If you installed the ZIP earlier, move that directory outside custom_nodes first. Restart ComfyUI after installation.
@@ -25,7 +25,7 @@ The example uses [SeedVR2 weights](https://huggingface.co/Comfy-Org/SeedVR2) in 
 
 ## First run
 
-1. Import `SeedVR2_Deler.json`, choose your own video in **Load Video**, and select the installed model and VAE.
+1. Import `SeedVR2_Video_Upscaler.json`, choose your own video in **Load Video**, and select the installed model and VAE.
 2. Enable `test_one_part` and click **Run**. Check the server console for the output path.
 3. Inspect the first MP4, then turn off `test_one_part` and run again. Completed parts are reused.
 
@@ -51,7 +51,7 @@ After an interruption, run with the same input file, filename, models and settin
 ## Update
 
 ```bash
-git -C ~/ComfyUI/custom_nodes/ComfyUI-SeedVR2-Deler pull --ff-only
+git -C ~/ComfyUI/custom_nodes/ComfyUI-SeedVR2-Video-Upscaler pull --ff-only
 ```
 
 Restart ComfyUI to load changes. Run `python tests/check_parts.py` with NumPy and FFmpeg available to check the media pipeline without a GPU.
