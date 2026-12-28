@@ -29,7 +29,7 @@ def encode(path,images,fps):
     check(tmp,num)
     tmp.replace(path)
 
-def merge(folder,source,files,num,audio,fps):
+def merge(folder,source,files,num,audio,fps,verify_decode=False):
     tick=fps.denominator*100
     listing=folder/'parts.txt'
     listing.write_text(''.join(f"file '{f.name}'\n" for f in files))
@@ -41,7 +41,47 @@ def merge(folder,source,files,num,audio,fps):
     sp.run(args,check=True)
     check(tmp,num)
     if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
+    if verify_decode:
+        # Decode the candidate to a null sink before replacing a good master.
+        sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', '-i', str(tmp),
+                '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], check=True)
     tmp.replace(folder/'final.mp4')
+
+
+def master_info(path, frames):
+    stat = path.stat()
+    return dict(frames=frames, size=stat.st_size, modified_ns=stat.st_mtime_ns)
+
+
+def reusable_master(folder, audio):
+    """A verified master survives segment cleanup and can feed another export."""
+    marker = folder / 'cleaned.json'
+    path = folder / 'final.mp4'
+    if not marker.is_file() or not path.is_file() or path.is_symlink():
+        return None
+    try:
+        info = json.loads(marker.read_text())
+        if info != master_info(path, info['frames']):
+            return None
+        check(path, info['frames'])
+        if audio and not probe(path)[1]:
+            return None
+    except (OSError, ValueError, TypeError, KeyError, StopIteration, sp.CalledProcessError):
+        return None
+    return path
+
+
+def remove_segments(folder, files, frames):
+    # Only unlink the exact segments used in this merge. Never use a glob.
+    tmp = folder / 'cleaned.partial.json'
+    tmp.write_text(json.dumps(master_info(folder / 'final.mp4', frames)))
+    tmp.replace(folder / 'cleaned.json')
+    for path in files:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            print(f'SeedVR2: could not delete {path}: {error}', flush=True)
+
 
 def output_rate(meta):
     """Use the average playback rate. A different base rate alone cannot prove VFR."""
@@ -64,7 +104,7 @@ def output_rate(meta):
     return fps, avg is None or base is None or abs(base / avg - 1) > Fraction(1, 1000)
 
 
-def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0):
+def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False):
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
     source=Path(source).resolve(strict=True)
@@ -86,6 +126,11 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
             stop();key.update(buf)
     folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
     folder.mkdir(parents=True,exist_ok=True)
+    if not limit and not (folder / 'part_000001.mp4').exists():
+        master = reusable_master(folder, audio)
+        if master is not None:
+            print(f'SeedVR2: reusing verified master {master}', flush=True)
+            return master
     (folder/'job.json').write_text(json.dumps(conf,indent=2))
     # Resampling can duplicate or drop frames. Only the decoder knows the final count.
     count = str(meta.get('nb_frames', ''))
@@ -140,5 +185,11 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     if not done or (total and total!=done):
         raise ValueError(f'Decoded {done} frames. Expected {total}. Saved segments are in {folder}.')
     stop()
-    merge(folder,source,files,done,audio,fps)
+    cleanup = delete_parts and not limit
+    merge(folder, source, files, done, audio, fps, verify_decode=cleanup)
+    if cleanup:
+        stop()
+        remove_segments(folder, files, done)
+    else:
+        (folder / 'cleaned.json').unlink(missing_ok=True)
     return folder/'final.mp4'

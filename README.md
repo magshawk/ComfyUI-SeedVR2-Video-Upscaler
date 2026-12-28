@@ -42,8 +42,9 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 
 1. Restart ComfyUI and drag [SeedVR2_Video_Upscaler.json](SeedVR2_Video_Upscaler.json) from the cloned folder onto the canvas.
 2. In **Load Video**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
-3. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and play the first silent segment.
-4. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
+3. In **Save Video**, set `filename_prefix` (for example `video/MyClip`) and choose a format and codec. Leave both on `auto` for MP4. The video carries its own timing and audio.
+4. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and play the first silent segment.
+5. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
 
 ## Settings
 
@@ -54,19 +55,24 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 | `tile_size` | 256 | Try 128 if the VAE runs out of memory. Smaller tiles can leave seams. |
 | `test_one_part` | Off | Enable to check the first batch before a full run. |
 | `job_name` | v1 | Change to start a separate job with the same source and settings. |
+| `delete_parts_after_merge` | Off | Remove the job’s silent segments after verifying the merged MP4. Test runs always keep segments. |
 
 ## Output and recovery
 
-The node saves and merges video directly. No Video Combine node is needed. Open `output/SeedVR2/<source>_<id>/final.mp4` on the ComfyUI machine. The folder also contains the silent segments, starting with `part_000001.mp4`, plus `job.json` and the merge list `parts.txt`. Allow space for both the segments and the final MP4.
+The upscaler works on its own or with any node that accepts a **VIDEO** input. The example connects it to ComfyUI’s built-in **Save Video**. There is no need to split the video into frames or enter a frame rate.
 
-The console prints the saved path after `SeedVR2 complete`. The node reports a text path to ComfyUI. Whether a file appears in Assets depends on output scanning. If you enabled `test_one_part`, look for `part_000001.mp4` instead of a merged movie on longer clips.
+- **Master:** `output/SeedVR2/<source>_<id>/final.mp4` stays in the job folder. The upscaler reports this file for preview and asset registration in ComfyUI. A test on a longer clip returns the first silent segment instead.
+- **Optional export:** Save Video writes a second file, such as `output/video/SeedVR2_00001_.mp4`. ComfyUI adds the counter and extension. Remove Save Video if you only need the master.
+- **Segments:** The job folder keeps `part_000001.mp4` and subsequent parts by default. With cleanup enabled the node checks the master’s frame count, audio presence and decodability before deleting the merged segments. Cleanup happens **before** downstream export. The master remains available if that export fails.
+
+Reserve space for the parts, master and optional export. See [export choices and previews](GUIDE.md#export-and-preview) for details.
 
 To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Changing scale, batch size or tile size starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
 
 ## Limits
 
 - Use SDR footage with square pixels and aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
-- Output is 8-bit H.264 4:2:0 at CRF 15. Joining the parts copies the encoded video. The first audio track is converted to AAC at 192 kb/s. Subtitles and extra tracks are omitted.
+- The master is 8-bit H.264 4:2:0 at CRF 15. Joining the parts copies the encoded video. The first audio track is converted to AAC at 192 kb/s. Subtitles and extra tracks are omitted.
 - Adjacent batches share one frame for context. The node discards the duplicate, but detail or brightness may still change at boundaries.
 - This project is experimental. Automated tests exercise the FFmpeg pipeline with a stand-in scaler. GPU memory requirements vary with hardware, model and resolution.
 

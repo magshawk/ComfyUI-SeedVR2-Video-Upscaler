@@ -4,9 +4,23 @@ Follow the [installation instructions](README.md#install), restart ComfyUI and i
 
 ## Preview a segment
 
-Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Open the saved MP4 to inspect it. The node has no inline preview.
+Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the video preview on the node, or open the saved MP4 directly. Save Video also exports the test result if connected.
 
 To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a final MP4.
+
+## Export and preview
+
+The `video` output points to the saved file. You can use it without loading the whole clip into memory. The upscaler also runs as a standalone output node. Existing workflows can keep the output unconnected.
+
+- **Save Video** is the simplest way to name a file. Set `filename_prefix` to a name or relative path without an extension. The example uses `video/SeedVR2`. Available formats and codecs depend on your ComfyUI build. ComfyUI 0.49.2 includes MP4, MKV, WebM and MOV. Changing codec can take extra time and introduce another lossy encode. Exporting to ProRes cannot recover detail lost in the H.264 master.
+- **Other nodes** can take the same VIDEO output. If a node expects IMAGE batches, Get Video Components can decode the entire video into RAM. Avoid that route for long clips on memory-constrained systems.
+- **Assets** and inline previews depend on your ComfyUI version and settings. The upscaler reports the file using ComfyUI’s video preview format. The master and a separate export may both appear. An output folder scan may also find individual segments. Use the console path if the preview is unavailable.
+
+## Automatic cleanup
+
+Leave `delete_parts_after_merge` off to retain all segments. Turning it on adds a full decode check and removes only the segments used in the verified merge. A failed merge or validation keeps the segments. Tests never trigger cleanup. The original input, master, job metadata and unrelated files are preserved.
+
+After cleanup, `cleaned.json` identifies the verified master so you can change export settings without repeating SeedVR2 inference. Keep it alongside `final.mp4`. If the master is missing or changed, the next full run may upscale again. Use a new `job_name` to deliberately start fresh. Manual merging requires retained segments.
 
 ## Tune memory use
 

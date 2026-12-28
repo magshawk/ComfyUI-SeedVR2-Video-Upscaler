@@ -5,6 +5,7 @@ import folder_paths
 import comfy.utils
 import comfy.model_management as mm
 import nodes
+from comfy_api.latest import InputImpl, io, ui
 from .parts import run
 
 def call(name,**kwargs):
@@ -49,15 +50,18 @@ class SeedVideoParts:
           'tile_size':('INT',{'default':256,'min':128,'max':512,'step':64}),
           'test_one_part':('BOOLEAN',{'default':False}),
           'job_name':('STRING',{'default':'v1'})},
+          'optional':{'delete_parts_after_merge':('BOOLEAN',{'default':False,
+              'tooltip':'Delete only the merged segments after verifying final.mp4. The master is kept even if a downstream export fails.'})},
           'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID'}}
-    RETURN_TYPES=()
+    RETURN_TYPES=('VIDEO',)
+    RETURN_NAMES=('video',)
     OUTPUT_NODE=True
     FUNCTION='save'
     CATEGORY='video/SeedVR2'
     @classmethod
     def IS_CHANGED(cls,**kwargs): return float('nan')
 
-    def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None):
+    def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False):
         if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
@@ -73,10 +77,16 @@ class SeedVideoParts:
             print(f'SeedVR2: {done}/{total or "?"}',flush=True)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
                    lambda seq:upscale(seq,model,vae,scale,tile_size),
-                   mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0)
+                   mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
+                   delete_parts=delete_parts_after_merge)
         bar.update_absolute(1000,1000)
         print(f'SeedVR2 complete: {output}',flush=True)
-        return {'ui':{'text':[str(output)]},'result':()}
+        relative = output.relative_to(Path(folder_paths.get_output_directory()) / 'SeedVR2')
+        subfolder = (Path('SeedVR2') / relative.parent).as_posix()
+        saved = ui.SavedResult(output.name, subfolder, io.FolderType.output)
+        preview = ui.PreviewVideo([saved]).as_dict()
+        preview['text'] = [str(output)]
+        return {'ui': preview, 'result': (InputImpl.VideoFromFile(str(output)),)}
 
 NODE_CLASS_MAPPINGS={'SeedVideoParts':SeedVideoParts}
 NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 Video Upscaler by magshawk'}
