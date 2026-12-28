@@ -1,0 +1,278 @@
+{
+  "id": "86d96258-6d15-4a41-bb34-22dfb78f084d",
+  "revision": 0,
+  "last_node_id": 126,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 73,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        340,
+        692.1818181818181
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.28.0",
+        "Node name for S&R": "LoadVideo",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "example.mp4",
+        "image"
+      ],
+      "widgets_values_named": {
+        "file": "example.mp4",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 108,
+      "type": "UNETLoader",
+      "pos": [
+        390,
+        0
+      ],
+      "size": [
+        360,
+        110
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "showAdvanced": false,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.27.0",
+        "Node name for S&R": "UNETLoader",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "models": [
+          {
+            "name": "seedvr2_3b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "seedvr2/seedvr2_3b_nvfp4.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "seedvr2/seedvr2_3b_nvfp4.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 107,
+      "type": "VAELoader",
+      "pos": [
+        390,
+        175
+      ],
+      "size": [
+        360,
+        90
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.27.0",
+        "Node name for S&R": "VAELoader",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "models": [
+          {
+            "name": "seedvr2_ema_vae_fp16.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "seedvr2/seedvr2_ema_vae_fp16.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "seedvr2/seedvr2_ema_vae_fp16.safetensors"
+      }
+    },
+    {
+      "id": 82,
+      "type": "MarkdownNote",
+      "pos": [
+        390,
+        350
+      ],
+      "size": [
+        765,
+        260
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [],
+      "outputs": [],
+      "title": "SeedVR2 • Slik bruker du workflowen",
+      "widgets_values": [
+        "### Én video per jobb\nVelg fil i **Load Video** og trykk **Run**. Resultatet ligger i `output/SeedVR2/<navn_id>/final.mp4`. Delene er uten lyd. Første lydspor følger med i sluttfilen.\n\n**test_one_part** kjører bare første del. Slå av og kjør igjen for resten. Etter avbrudd kan du fortsette med samme fil og innstillinger.\n\n**Ved minnefeil** prøv 5 bilder og 1,25×. Velg et nytt **job_name** for å starte en egen jobb med samme innstillinger. Bruk SDR-video med konstant FPS."
+      ],
+      "widgets_values_named": {
+        "text": "### Én video per jobb\nVelg fil i **Load Video** og trykk **Run**. Resultatet ligger i `output/SeedVR2/<navn_id>/final.mp4`. Delene er uten lyd. Første lydspor følger med i sluttfilen.\n\n**test_one_part** kjører bare første del. Slå av og kjør igjen for resten. Etter avbrudd kan du fortsette med samme fil og innstillinger.\n\n**Ved minnefeil** prøv 5 bilder og 1,25×. Velg et nytt **job_name** for å starte en egen jobb med samme innstillinger. Bruk SDR-video med konstant FPS."
+      },
+      "color": "#222",
+      "bgcolor": "#000"
+    },
+    {
+      "id": 126,
+      "type": "SeedVideoParts",
+      "pos": [
+        795,
+        0
+      ],
+      "size": [
+        360,
+        270
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SeedVideoParts"
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 1
+        },
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 2
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 3
+        }
+      ],
+      "outputs": [],
+      "widgets_values": [
+        1.5,
+        9,
+        256,
+        false,
+        "v1"
+      ],
+      "widgets_values_named": {
+        "scale": 1.5,
+        "frames_per_part": 9,
+        "tile_size": 256,
+        "test_one_part": false,
+        "job_name": "v1"
+      }
+    }
+  ],
+  "links": [
+    [
+      1,
+      73,
+      0,
+      126,
+      0,
+      "VIDEO"
+    ],
+    [
+      2,
+      108,
+      0,
+      126,
+      1,
+      "MODEL"
+    ],
+    [
+      3,
+      107,
+      0,
+      126,
+      2,
+      "VAE"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.88,
+      "offset": [
+        50,
+        90
+      ]
+    },
+    "frontendVersion": "1.61.21",
+    "ue_links": [],
+    "links_added_by_ue": [],
+    "VHS_latentpreview": false,
+    "VHS_latentpreviewrate": 0,
+    "VHS_MetadataImage": true,
+    "VHS_KeepIntermediate": true
+  },
+  "version": 0.4
+}

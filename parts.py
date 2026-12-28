@@ -1,0 +1,117 @@
+import json, hashlib, subprocess as sp, shutil, re
+from pathlib import Path
+from fractions import Fraction
+import numpy as np
+
+def probe(path,count=False):
+    args=['ffprobe','-v','error','-show_streams','-of','json']
+    if count: args+=['-count_packets']
+    streams=json.loads(sp.check_output(args+[str(path)]))['streams']
+    return next(s for s in streams if s['codec_type']=='video'),any(s['codec_type']=='audio' for s in streams)
+
+def check(path,num):
+    stream,_=probe(path,True)
+    if int(stream['nb_read_packets'])!=num:
+        raise ValueError(f'Feil antall bilder i {path}. Forventet {num}.')
+
+def encode(path,images,fps):
+    num,h,w,c=images.shape
+    if c!=3 or images.dtype!=np.uint8 or not num: raise ValueError('Ugyldige bilder')
+    tmp=path.with_suffix('.partial.mp4')
+    args=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}',
+          '-framerate',str(fps),'-i','pipe:0','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2',
+          '-c:v','libx264','-pix_fmt','yuv420p','-threads','3','-preset','fast','-crf','15',
+          '-bf','0','-video_track_timescale',str(fps.numerator*100),str(tmp)]
+    with sp.Popen(args,stdin=sp.PIPE) as p:
+        for frame in images: p.stdin.write(frame.tobytes())
+        p.stdin.close()
+        if p.wait(): raise RuntimeError('FFmpeg kunne ikke skrive delen. Sjekk diskplass og libx264.')
+    check(tmp,num)
+    tmp.replace(path)
+
+def merge(folder,source,files,num,audio,fps):
+    tick=fps.denominator*100
+    listing=folder/'parts.txt'
+    listing.write_text(''.join(f"file '{f.name}'\n" for f in files))
+    tmp=folder/'final.partial.mp4'
+    args=['ffmpeg','-v','error','-nostdin','-y','-f','concat','-safe','1','-i',str(listing),
+          '-i',str(source),'-map','0:v:0','-map','1:a:0?','-c:v','copy','-c:a','aac','-b:a','192k',
+          '-bsf:v',f'setts=pts=N*{tick}:dts=N*{tick}:duration={tick}',
+          '-video_track_timescale',str(fps.numerator*100),'-movflags','+faststart',str(tmp)]
+    sp.run(args,check=True)
+    check(tmp,num)
+    if audio and not probe(tmp)[1]: raise RuntimeError('Lydsporet mangler')
+    tmp.replace(folder/'final.mp4')
+
+def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0):
+    if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
+        raise RuntimeError('Installer ffmpeg og ffprobe på ComfyUI-maskinen.')
+    source=Path(source).resolve(strict=True)
+    meta,audio=probe(source)
+    if meta.get('color_transfer') in ('smpte2084','arib-std-b67'):
+        raise ValueError('Konverter HDR til SDR først.')
+    fps=Fraction(meta['avg_frame_rate'])
+    if fps<=0 or fps>240: raise ValueError('Ugyldig FPS')
+    if abs(Fraction(meta['r_frame_rate'])/fps-1)>0.001:
+        raise ValueError('Bruk video med konstant bildefrekvens (CFR).')
+    w,h=meta['width'],meta['height']
+    for side in meta.get('side_data_list',[]):
+        if abs(side.get('rotation',0))%180==90: w,h=h,w
+    conf=dict(version=1,file=source.name,frames=size,settings=settings,fps=str(fps))
+    key=hashlib.sha256(json.dumps(conf,sort_keys=True).encode())
+    with source.open('rb') as f:
+        while buf:=f.read(4194304):
+            stop();key.update(buf)
+    folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/'job.json').write_text(json.dumps(conf,indent=2))
+    total=int(meta.get('nb_frames') or 0)
+    done=0
+    files=[]
+    previous=None
+    frame_bytes=w*h*3
+    args=['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(source),'-map','0:v:0',
+          '-vsync','0','-f','rawvideo','-pix_fmt','rgb24','pipe:1']
+    print(f'SeedVR2 → {folder}',flush=True)
+    if limit: args[-1:-1]=['-frames:v',str(size)]
+    with sp.Popen(args,stdout=sp.PIPE) as reader:
+        try:
+            while True:
+                stop()
+                want=size if previous is None else size-1
+                raw=reader.stdout.read(frame_bytes*want)
+                if not raw: break
+                if len(raw)%frame_bytes: raise ValueError('Ufullstendig videobilde')
+                batch=np.frombuffer(raw,np.uint8).reshape(-1,h,w,3)
+                n=len(batch)
+                part=folder/f'part_{len(files)+1:06}.mp4'
+                if part.exists():
+                    check(part,n)
+                else:
+                    skip=int(previous is not None)
+                    seq=np.concatenate(([previous] if skip else [])+[batch])
+                    pad=(1-len(seq))%4
+                    if pad: seq=np.concatenate([seq,np.repeat(seq[-1:],pad,axis=0)])
+                    print(f'{part.name} • {n} nye bilder',flush=True)
+                    out=process(seq)
+                    if len(out)!=len(seq): raise ValueError(f'SeedVR2 ga {len(out)} bilder, ventet {len(seq)}')
+                    stop()
+                    encode(part,out[skip:skip+n],fps)
+                    del out,seq
+                previous=batch[-1:].copy()
+                del raw,batch
+                files.append(part)
+                done+=n
+                progress(done,total)
+                if limit and len(files)>=limit and n==want and (not total or done<total):
+                    return part
+            if reader.wait(): raise RuntimeError('FFmpeg kunne ikke lese hele videoen')
+        finally:
+            if reader.poll() is None:
+                reader.terminate()
+                reader.stdout.close()
+    if not done or (total and total!=done):
+        raise ValueError(f'Leste {done} bilder, oppgitt antall {total}. Delene ligger i {folder}')
+    stop()
+    merge(folder,source,files,done,audio,fps)
+    return folder/'final.mp4'
