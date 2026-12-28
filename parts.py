@@ -43,6 +43,27 @@ def merge(folder,source,files,num,audio,fps):
     if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
     tmp.replace(folder/'final.mp4')
 
+def output_rate(meta):
+    """Use the average playback rate. A different base rate alone cannot prove VFR."""
+    def read_rate(key):
+        try:
+            rate = Fraction(str(meta.get(key)))
+        except (ValueError, ZeroDivisionError):
+            return None
+        return rate if 0 < rate <= 240 else None
+
+    avg = read_rate('avg_frame_rate')
+    base = read_rate('r_frame_rate')
+    if avg is None and base is None:
+        raise ValueError('No usable frame rate in the video metadata (expected up to 240 fps).')
+    rate = avg or base
+    # Bound the MP4 track timescale while keeping rates such as 24000/1001 exact.
+    fps = rate.limit_denominator(10000)
+    if not fps:
+        raise ValueError('Video frame rate is too low to encode.')
+    return fps, avg is None or base is None or abs(base / avg - 1) > Fraction(1, 1000)
+
+
 def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0):
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
@@ -50,14 +71,15 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     meta,audio=probe(source)
     if meta.get('color_transfer') in ('smpte2084','arib-std-b67'):
         raise ValueError('Convert HDR footage to SDR before upscaling.')
-    fps=Fraction(meta['avg_frame_rate'])
-    if fps<=0 or fps>240: raise ValueError('Invalid frame rate.')
-    if abs(Fraction(meta['r_frame_rate'])/fps-1)>0.001:
-        raise ValueError('Use a constant frame rate (CFR) video.')
+    fps, normalize = output_rate(meta)
     w,h=meta['width'],meta['height']
     for side in meta.get('side_data_list',[]):
         if abs(side.get('rotation',0))%180==90: w,h=h,w
     conf=dict(version=1,file=source.name,frames=size,settings=settings,fps=str(fps))
+    if normalize:
+        conf['timing'] = 'cfr-v1'
+        print(f"SeedVR2: normalizing timestamps to {float(fps):.6g} fps "
+              f"(avg={meta.get('avg_frame_rate')}, base={meta.get('r_frame_rate')})", flush=True)
     key=hashlib.sha256(json.dumps(conf,sort_keys=True).encode())
     with source.open('rb') as f:
         while buf:=f.read(4194304):
@@ -65,13 +87,18 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
     folder.mkdir(parents=True,exist_ok=True)
     (folder/'job.json').write_text(json.dumps(conf,indent=2))
-    total=int(meta.get('nb_frames') or 0)
+    # Resampling can duplicate or drop frames. Only the decoder knows the final count.
+    count = str(meta.get('nb_frames', ''))
+    total = int(count) if count.isdecimal() and not normalize else 0
     done=0
     files=[]
     previous=None
     frame_bytes=w*h*3
     args=['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(source),'-map','0:v:0',
-          '-vsync','0','-f','rawvideo','-pix_fmt','rgb24','pipe:1']
+          '-vsync','0']
+    if normalize:
+        args += ['-vf', f'setpts=PTS-STARTPTS,fps=fps={fps}:round=near']
+    args += ['-f','rawvideo','-pix_fmt','rgb24','pipe:1']
     print(f'SeedVR2 → {folder}',flush=True)
     if limit: args[-1:-1]=['-frames:v',str(size)]
     with sp.Popen(args,stdout=sp.PIPE) as reader:

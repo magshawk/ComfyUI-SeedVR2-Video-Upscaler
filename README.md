@@ -13,7 +13,7 @@ Use a ComfyUI build with native SeedVR2 support. Install FFmpeg and ffprobe on t
 ```bash
 sudo apt install git ffmpeg
 cd ~/ComfyUI/custom_nodes
-git clone https://github.com/magnus589/ComfyUI-SeedVR2-Video-Upscaler.git
+git clone https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler.git
 ```
 
 Keep only one copy of the node in custom_nodes. If you installed the ZIP earlier, move that directory outside custom_nodes first. Restart ComfyUI after installation.
@@ -44,7 +44,7 @@ After an interruption, run with the same input file, filename, models and settin
 
 ## Limits
 
-- Use constant-frame-rate SDR clips with square pixels and aligned audio and video start times. Variable frame rates can cause sync drift.
+- Use SDR clips with square pixels and aligned audio and video start times. If FFmpeg reports conflicting frame rates, the node resamples frames during decoding. See [frame timing](GUIDE.md#frame-timing).
 - The output is 8-bit H.264 4:2:0 at CRF 15. The first audio track is encoded to AAC at 192 kb/s. Subtitles and additional tracks are omitted.
 - Each batch after the first uses one previous frame for context. The duplicate is discarded. Detail and brightness can still vary at boundaries.
 

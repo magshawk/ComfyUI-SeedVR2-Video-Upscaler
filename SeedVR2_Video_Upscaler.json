@@ -171,10 +171,10 @@
       "outputs": [],
       "title": "SeedVR2 • Quick start",
       "widgets_values": [
-        "### Upscale one video at a time\nChoose a constant frame rate SDR clip in **Load Video** and click **Run**. Find the result in `output/SeedVR2/<name_id>/final.mp4`. Only the final video includes audio if available.\n\nEnable **test_one_part** to preview the first segment. Turn it off and run again to finish. Use the same file and settings to resume.\n\n**Out of memory?** Try 5 frames at 1.25×. Change **job_name** to start a separate job."
+        "### Upscale one video at a time\nChoose an SDR clip in **Load Video** and click **Run**. Find the result in `output/SeedVR2/<name_id>/final.mp4`. Only the final video includes audio if available.\n\nEnable **test_one_part** to preview the first segment. Turn it off and run again to finish. Use the same file and settings to resume.\n\n**Out of memory?** Try 5 frames at 1.25×. Change **job_name** to start a separate job."
       ],
       "widgets_values_named": {
-        "text": "### Upscale one video at a time\nChoose a constant frame rate SDR clip in **Load Video** and click **Run**. Find the result in `output/SeedVR2/<name_id>/final.mp4`. Only the final video includes audio if available.\n\nEnable **test_one_part** to preview the first segment. Turn it off and run again to finish. Use the same file and settings to resume.\n\n**Out of memory?** Try 5 frames at 1.25×. Change **job_name** to start a separate job."
+        "text": "### Upscale one video at a time\nChoose an SDR clip in **Load Video** and click **Run**. Find the result in `output/SeedVR2/<name_id>/final.mp4`. Only the final video includes audio if available.\n\nEnable **test_one_part** to preview the first segment. Turn it off and run again to finish. Use the same file and settings to resume.\n\n**Out of memory?** Try 5 frames at 1.25×. Change **job_name** to start a separate job."
       },
       "color": "#222",
       "bgcolor": "#000"

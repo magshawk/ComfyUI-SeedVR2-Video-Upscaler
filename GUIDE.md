@@ -16,6 +16,12 @@ Each batch after the first includes the previous final frame as context. The nod
 
 The node uses SeedVR2 preprocessing and conditioning, a tiled VAE, one Euler step with the simple scheduler, CFG 1, a fixed seed and no color correction. ComfyUI may keep weights and allocated GPU memory between batches.
 
+## Frame timing
+
+The output uses a constant frame rate. If the reported base and average rates differ by more than 0.1%, or only one is usable, FFmpeg converts timestamps while decoding. The node prefers the average rate and falls back to the base rate. This can repeat or drop frames to preserve playback timing. No intermediate video is required.
+
+The console shows the selected rate. A question mark in the progress count means the final frame count is unknown until decoding finishes. Check audio sync on the full output if the source has irregular timestamps.
+
 ## Recover a job
 
 Use the same source file, filename, models and settings after restarting ComfyUI. The node reads the source from the beginning and skips upscaling for completed segments with the expected frame count. It replaces incomplete partial files. Move any damaged segment out of the job folder before retrying.
