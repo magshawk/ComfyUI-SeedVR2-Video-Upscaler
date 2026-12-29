@@ -1,12 +1,12 @@
 {
   "id": "86d96258-6d15-4a41-bb34-22dfb78f084d",
-  "revision": 5,
+  "revision": 6,
   "last_node_id": 127,
   "last_link_id": 4,
   "nodes": [
     {
       "id": 73,
-      "type": "LoadVideo",
+      "type": "MagshawkVideoInput",
       "pos": [
         0,
         0
@@ -19,9 +19,7 @@
       "order": 0,
       "mode": 0,
       "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.28.0",
-        "Node name for S&R": "LoadVideo",
+        "Node name for S&R": "MagshawkVideoInput",
         "ue_properties": {
           "widget_ue_connectable": {},
           "version": "7.8",
@@ -171,10 +169,10 @@
       "outputs": [],
       "title": "SeedVR2 Video Upscaler by magshawk • Quick start",
       "widgets_values": [
-        "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). Standalone MP4 previews are for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Only Save Video reports a video to Assets when connected directly. The master stays on disk. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/`"
+        "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video (No Asset)** to keep the original out of job downloads. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). Standalone MP4 previews are for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Only Save Video reports a video to Assets when connected directly. The master stays on disk. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/`"
       ],
       "widgets_values_named": {
-        "text": "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video**. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). Standalone MP4 previews are for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Only Save Video reports a video to Assets when connected directly. The master stays on disk. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/`"
+        "text": "### Unofficial community workflow by [magshawk](https://github.com/magshawk)\nSelect your SDR clip in **Load Video (No Asset)** to keep the original out of job downloads. The default is **3B INT8 at 2×**. Enable **test_one_part** and click **Run** to preview a silent segment. Turn it off and run again to finish or resume.\n\n**Low VRAM?** Try 5 frames per part, then 1.5× scale. The server console shows the job folder under `output/SeedVR2/`. The default master is `final.mkv` (lossless 16-bit RGB FFV1). Standalone MP4 previews are for display only.\n\n**Limited disk space?** Turn on **save_disk_space** for H.264 segments and `final.mp4`. **mp4_crf** applies only in this mode. Use 15 for quality or 20 for smaller files.\n\n**Export** · Set the filename prefix and format in **Save Video**. Only Save Video reports a video to Assets when connected directly. The master stays on disk. **delete_parts_after_merge** removes segments after verifying the master, before the optional export.\n\n**Download one model** · [3B INT8 (default)](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors) · [7B INT8](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors)  \nSave in `models/diffusion_models/`  \n**Required** · [EMA VAE FP16](https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors) → `models/vae/`"
       },
       "color": "#222",
       "bgcolor": "#000"
