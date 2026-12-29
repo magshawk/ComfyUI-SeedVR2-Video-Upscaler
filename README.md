@@ -48,7 +48,7 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 2. In **Load Video (No Asset) by magshawk**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
 3. In **Save Video**, set `filename_prefix` (for example `video/MyClip`) and choose a format and codec. Leave both on `auto` for MP4. The video carries its own timing and audio.
 4. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and inspect the first silent preview.
-5. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
+5. Turn off `test_one_part` and click **Run** again. The node keeps the first segment and assembles the finished video automatically. When blending, it runs the first window again to rebuild the overlap.
 
 ## Quality and disk space
 
@@ -73,6 +73,14 @@ Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the
 | `delete_parts_after_merge` | Off | Remove the job’s silent segments after verifying the merged master. Test runs always keep segments. |
 | `save_disk_space` | Off | Switch to smaller, lossy MP4 intermediates. |
 | `mp4_crf` | 15 | MP4 mode only. Use 15 for quality or up to 20 for smaller files. |
+| `temporal_overlap` | 1 | Choose 1 for legacy behavior, 5 or 9 for more context, or auto for a batch-size preset. The example uses 5. |
+| `temporal_blend` | On | Blend matching frames across overlapping batches. Has no effect at 1. Turn off to use overlap as context only. |
+
+## Smoother transitions
+
+If texture changes at regular intervals, try **17 frames per part, overlap 5, blending on** if 17 frames already fit on your GPU. For smaller GPUs the example uses 9 frames and overlap 5. Each subsequent batch then advances by 4 frames. More overlap costs processing time and system RAM. The batch size remains the upper limit on frames sent to the model.
+
+Compare a short clip with `test_one_part` **off**. A single segment cannot show a transition. See [temporal overlap](GUIDE.md#temporal-overlap) for the automatic presets, memory tradeoffs and resume behavior.
 
 ## Output and recovery
 
@@ -84,13 +92,13 @@ The upscaler works on its own or with any node that accepts a **VIDEO** input. T
 
 Reserve space for the parts, master, preview and optional export. The parts and master coexist during the merge even with automatic cleanup enabled. See [export choices and previews](GUIDE.md#export-and-preview) for details.
 
-To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Changing scale, batch size or tile size starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
+To resume, run again with the same file, filename, models and settings. The node reads the source from the beginning and skips upscaling completed segments with the expected frame count. Blending replays one window before each gap to regenerate shared frames. Changing scale, batch size, tile size, effective overlap or active blending starts a separate job. See the [recovery guide](GUIDE.md#recover-a-job) for damaged segments and manual merging.
 
 ## Limits
 
 - Use SDR footage with square pixels and aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
 - Lossless refers to intermediate storage. The source is decoded to 8-bit RGB for model input, and the model output is clipped to [0, 1] and quantized to 16-bit RGB in FFV1 mode. The final export may reduce precision or use lossy compression. Subtitles and extra tracks are omitted.
-- Adjacent batches share one frame for context. The node discards the duplicate, but detail or brightness may still change at boundaries.
+- Overlapping batches may still show changes in detail or brightness. Blending may soften fine detail.
 - This project is experimental. Automated tests exercise the FFmpeg pipeline with a stand-in scaler. GPU memory requirements vary with hardware, model and resolution.
 
 ## Update
@@ -100,6 +108,12 @@ From the cloned repository directory, run `git pull --ff-only` and restart Comfy
 To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.
 
 Run `python tests/check_assets.py` to check preview routing with simulated ComfyUI nodes.
+
+## Changes in 1.1.0
+
+- Added adjustable temporal overlap, automatic sizing and optional blending for FFV1 and MP4.
+- Existing jobs retain their original cache when overlap is 1. Select 1 to resume an older job from the new example.
+- Run `python tests/check_overlap.py` for CPU-only transition and recovery tests.
 
 ## Changes in 1.0.1
 
