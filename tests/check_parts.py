@@ -147,3 +147,36 @@ with TemporaryDirectory() as tmp:
     assert not list(small.parent.glob('part_*.mp4'))
     assert list(mp4.parent.glob('part_*.mp4'))
     print('OK MP4 CRF 15/20 and separate caches')
+
+# A stale container count must not strand a completed job on resume.
+from unittest.mock import patch
+from parts import verify_frame_total
+
+with TemporaryDirectory() as tmp:
+    src = Path(tmp) / 'stale.mp4'
+    sp.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=25',
+            '-frames:v', '37', str(src)], check=True)
+    def stale(path, count=False):
+        meta, audio = probe(path, count)
+        if path == src:
+            meta['nb_frames'] = '24'
+        return meta, audio
+
+    with patch('parts.probe', stale):
+        for compact in (False, True):
+            seen = []
+            args = [src, Path(tmp)/'jobs', {}, 17, fn]
+            out = run(*args, save_disk_space=compact)
+            check(out, 37)
+            assert len(seen) == 3
+            out.unlink()
+            run(*args, save_disk_space=compact)
+            check(out, 37)
+            assert len(seen) == 3
+    try:
+        verify_frame_total(src, 33, 24, tmp)
+    except ValueError as exc:
+        assert 'ffprobe counted 37' in str(exc)
+    else:
+        raise AssertionError('An unconfirmed count must block the merge')
+    print('OK stale metadata, resume and mismatched decode')
