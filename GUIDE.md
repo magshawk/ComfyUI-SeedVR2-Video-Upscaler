@@ -4,9 +4,15 @@ Follow the [installation instructions](README.md#install), restart ComfyUI and i
 
 ## Preview a segment
 
-Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the test result on Save Video when connected directly, or on the upscaler when used alone.
+Connect **Load Video (No Asset) by magshawk**, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the test result on Save Video when connected directly, or on the upscaler when used alone.
 
 To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a complete master.
+
+## Original video included in a download
+
+The built-in Load Video can report the original as a preview. Some versions of Assets include that preview in a grouped download. Replace Load Video with **Load Video (No Asset) by magshawk** and connect its VIDEO output to the upscaler. Select the same source and run again. Keep Save Video directly connected to the upscaler.
+
+The new loader returns only a VIDEO value. It works for both test segments and full runs. Uploaded files remain in the input directory and may still appear in the input library. This change applies to new jobs. Previous job history stays unchanged.
 
 ## Export and preview
 
