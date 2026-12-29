@@ -36,7 +36,24 @@ After cleanup, `cleaned.json` identifies the verified master so you can change e
 
 The example uses 3B INT8, 9 frames, 2× scaling and 256-pixel VAE tiles. If you run out of memory, try 5 frames, then reduce the scale to 1.5× or 1.25×. For VAE memory errors, try 128-pixel tiles. Smaller tiles can leave visible seams. If memory permits, try 13 or 17 frames to improve consistency across frames.
 
-Each batch after the first includes the previous final frame as context. The node removes that duplicate before saving and trims padding from the last batch. Brightness and detail can still vary at boundaries.
+## Temporal overlap
+
+The model sees some of the same source frames in consecutive windows. With blending on, the node gradually changes the weight from the earlier result to the later result for each shared frame. With blending off, the earlier result wins and duplicate frames in the later window are discarded. Both modes trim model padding and keep one output frame per input frame after any frame rate normalization.
+
+| Frames per part | Auto overlap | Largest allowed overlap |
+| --- | --- | --- |
+| 5 | 1 | 1 |
+| 9 or 13 | 5 | 5 |
+| 17 to 29 | 5 | 9 |
+| 33 to 65 | 9 | 9 |
+
+**1** selects the original single-frame context. **auto** adapts to batch size only. Larger requests are capped to the maximum in the table. The console prints the actual overlap, blending state and stride (new frames per full window). With 17 frames and overlap 5, each subsequent full window advances 12 frames. With overlap 9 it advances 8. Smaller strides require more model calls.
+
+Blending happens on the CPU before segment encoding. It holds the outgoing overlap in system memory, up to about 237 MiB for five 3840 × 2160 RGB16 frames. The model never receives more than the selected batch size. If texture appears soft, try context only or reduce the overlap.
+
+For a visual comparison, run a short clip spanning several windows with `test_one_part` off. Compare overlap 1, then 5 with blending, keeping all other settings fixed. Look at fine textures and movement across joins. A single test segment only checks that the batch fits. When blending a longer clip, that first segment contains just the stride because the remaining frames need the next batch. The last segment includes all remaining frames.
+
+The job folder depends on the effective settings. Blending reprocesses the last complete window before a missing segment to regenerate its overlap. Already saved segments remain unchanged. A fully cached job needs no model calls. For a pre-1.1.0 job, set overlap to 1.
 
 The node uses SeedVR2 preprocessing and conditioning, a tiled VAE, one Euler step with the simple scheduler, CFG 1, a fixed seed and no color correction. ComfyUI may keep weights and allocated GPU memory between batches.
 

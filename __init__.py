@@ -77,7 +77,11 @@ class SeedVideoParts:
              'save_disk_space':('BOOLEAN',{'default':False,
                  'tooltip':'Off: lossless 16-bit RGB FFV1 in MKV. On: smaller 8-bit H.264 MP4 segments and master.'}),
              'mp4_crf':('INT',{'default':15,'min':15,'max':20,'step':1,
-                 'tooltip':'Only used with save_disk_space. 15 gives higher quality. 20 makes smaller files.'})},
+                 'tooltip':'Only used with save_disk_space. 15 gives higher quality. 20 makes smaller files.'}),
+             'temporal_overlap':(['1','5','9','auto'],{'default':'1',
+                 'tooltip':'1 keeps the original behavior. Auto uses 1, 5 or 9 frames based on batch size. Smaller batches cap the overlap.'}),
+             'temporal_blend':('BOOLEAN',{'default':True,
+                 'tooltip':'Crossfade matching frames on the CPU when overlap exceeds 1. Disable for context only.'})},
           'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID'}}
     RETURN_TYPES=('VIDEO',)
     RETURN_NAMES=('video',)
@@ -88,7 +92,7 @@ class SeedVideoParts:
     def IS_CHANGED(cls,**kwargs): return float('nan')
 
     def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False,
-             save_disk_space=False,mp4_crf=15):
+             save_disk_space=False,mp4_crf=15,temporal_overlap='1',temporal_blend=True):
         if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
@@ -105,7 +109,9 @@ class SeedVideoParts:
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
                    lambda seq:upscale(seq,model,vae,scale,tile_size,save_disk_space),
                    mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
-                   delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf)
+                   delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf,
+                   temporal_overlap=0 if temporal_overlap == 'auto' else int(temporal_overlap),
+                   temporal_blend=temporal_blend)
         # Save Video publishes its own asset. Keep the file-backed VIDEO in both modes.
         display = None if has_save_video(prompt, unique_id) else preview_file(output)
         bar.update_absolute(1000,1000)
