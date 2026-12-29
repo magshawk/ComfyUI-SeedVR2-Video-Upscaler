@@ -8,7 +8,7 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 ![ComfyUI workflow connecting Load Video, the SeedVR2 model and VAE to the upscaler and Save Video](docs/workflow.png)
 
-*Version 1.0.0 · Compact example layout rendered in the ComfyUI frontend. Video previews are empty.*
+*Version 1.0.1 · Compact example layout rendered in the ComfyUI frontend. Video previews are empty.*
 
 ## How it saves memory
 
@@ -78,8 +78,8 @@ Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the
 
 The upscaler works on its own or with any node that accepts a **VIDEO** input. The example connects it to ComfyUI’s built-in **Save Video**. There is no need to split the video into frames or enter a frame rate.
 
-- **Master:** `output/SeedVR2/<source>_<id>/final.mkv` (or `final.mp4` in disk-saving mode) feeds the VIDEO output. In lossless mode the node creates a separate `final.preview.mp4` for browser playback. A test on a longer clip returns the first silent segment instead.
-- **Optional export:** Save Video writes a second file, such as `output/video/SeedVR2_00001_.mp4`. ComfyUI adds the counter and extension. Remove Save Video if you only need the master.
+- **Master:** `output/SeedVR2/<source>_<id>/final.mkv` (or `final.mp4` in disk-saving mode) feeds the VIDEO output. In standalone lossless mode the node creates a separate `final.preview.mp4` for browser playback. A test on a longer clip returns the first silent segment instead.
+- **Optional export:** Save Video writes a second file, such as `output/video/SeedVR2_00001_.mp4`. ComfyUI adds the counter and extension. When connected directly, Save Video alone reports the video to Assets. The upscaler keeps the master on disk and skips its own browser preview. Remove Save Video if you only need the master.
 - **Segments:** The job folder keeps `part_000001.mkv` (or `part_000001.mp4`) and subsequent parts by default. With cleanup enabled the node checks the master’s frame count, audio presence and decodability before deleting the merged segments. Cleanup happens **before** downstream export. The master remains available if that export fails.
 
 Reserve space for the parts, master, preview and optional export. The parts and master coexist during the merge even with automatic cleanup enabled. See [export choices and previews](GUIDE.md#export-and-preview) for details.
@@ -98,6 +98,13 @@ To resume, run again with the same file, filename, models and settings. The node
 From the cloned repository directory, run `git pull --ff-only` and restart ComfyUI. Import the updated example workflow to use its new defaults. Saved workflows retain their own settings.
 
 To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.
+
+Run `python tests/check_assets.py` to check preview routing with simulated ComfyUI nodes.
+
+## Changes in 1.0.1
+
+- Avoid duplicate video downloads when the built-in Save Video node is connected directly.
+- Verify unexpected frame counts with ffprobe so stale metadata does not block a completed merge. Existing job folders remain compatible.
 
 ## License and credits
 
