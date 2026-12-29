@@ -8,7 +8,7 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 ![ComfyUI workflow connecting Load Video, the SeedVR2 model and VAE to the upscaler and Save Video](docs/workflow.png)
 
-*Version 1.0.1 · Compact example layout rendered in the ComfyUI frontend. Video previews are empty.*
+*Earlier example layout. The current workflow uses Load Video (No Asset) by magshawk in the same position.*
 
 ## How it saves memory
 
@@ -45,7 +45,7 @@ The files are hosted by [Comfy-Org on Hugging Face](https://huggingface.co/Comfy
 ## First run
 
 1. Restart ComfyUI and drag [SeedVR2_Video_Upscaler.json](SeedVR2_Video_Upscaler.json) from the cloned folder onto the canvas.
-2. In **Load Video**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
+2. In **Load Video (No Asset) by magshawk**, replace `example.mp4` with your own SDR video. Check the selections in **Load Diffusion Model** and **Load VAE**. If you downloaded 7B, select it in place of 3B.
 3. In **Save Video**, set `filename_prefix` (for example `video/MyClip`) and choose a format and codec. Leave both on `auto` for MP4. The video carries its own timing and audio.
 4. In **SeedVR2 Video Upscaler by magshawk**, enable `test_one_part` and click **Run**. Check the server console for the output path and inspect the first silent preview.
 5. Turn off `test_one_part` and click **Run** again. The node reuses the first segment and assembles the finished video automatically.
@@ -103,6 +103,7 @@ Run `python tests/check_assets.py` to check preview routing with simulated Comfy
 
 ## Changes in 1.0.1
 
+- The example uses **Load Video (No Asset) by magshawk** to keep the original clip out of grouped job downloads. In an existing workflow, replace only the built-in Load Video and reconnect the same source to the upscaler.
 - Avoid duplicate video downloads when the built-in Save Video node is connected directly.
 - Verify unexpected frame counts with ffprobe so stale metadata does not block a completed merge. Existing job folders remain compatible.
 
