@@ -155,8 +155,36 @@ def output_rate(meta):
     return fps, avg is None or base is None or abs(base / avg - 1) > Fraction(1, 1000)
 
 
+def effective_overlap(size, requested):
+    """Keep at least four new frames and align windows on SeedVR2's four-frame grid."""
+    if size < 5 or size % 4 != 1 or requested not in (0, 1, 5, 9):
+        raise ValueError('Use a 4n+1 batch size of at least 5 and overlap 0 (auto), 1, 5 or 9.')
+    # At most one shared endpoint across three windows. Its weight is exactly 1.
+    cap = 9 if size >= 17 else 5 if size >= 9 else 1
+    return min(requested or (9 if size >= 33 else 5), cap)
+
+
+def blend_overlap(previous, current, stop):
+    """Crossfade matching frames in place, with exact endpoints and integer rounding."""
+    count = len(previous)
+    if previous.shape != current[:count].shape or previous.dtype != current.dtype:
+        raise ValueError('SeedVR2 changed frame dimensions or precision between batches.')
+    current[0] = previous[0]
+    # Work in strips so even a 4K RGB16 join needs little temporary RAM.
+    steps = count - 1
+    for i in range(1, steps):
+        stop()
+        for y in range(0, current.shape[1], 64):
+            dst = current[i, y:y+64]
+            mixed = previous[i, y:y+64].astype(np.uint32) * (steps - i)
+            mixed += dst.astype(np.uint32) * i
+            dst[:] = (mixed + steps // 2) // steps
+
+
 def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False,
-        save_disk_space=False,mp4_crf=15):
+        save_disk_space=False,mp4_crf=15,temporal_overlap=1,temporal_blend=True):
+    overlap = effective_overlap(size, temporal_overlap)
+    blend = overlap > 1 and temporal_blend
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
     source=Path(source).resolve(strict=True)
@@ -168,6 +196,9 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     for side in meta.get('side_data_list',[]):
         if abs(side.get('rotation',0))%180==90: w,h=h,w
     conf=dict(version=1,file=source.name,frames=size,settings=settings,fps=str(fps))
+    if overlap > 1:
+        conf.update(temporal_overlap=overlap, temporal_blend=bool(blend))
+    print(f'SeedVR2: overlap={overlap}, blend={blend}, stride={size-overlap}', flush=True)
     ext = '.mp4' if save_disk_space else '.mkv'
     if not save_disk_space:
         conf['intermediate'] = 'ffv1-gbrp16le-v1'
@@ -197,6 +228,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     done=0
     files=[]
     previous=None
+    tail=None
     frame_bytes=w*h*3
     args=['ffmpeg','-v','error','-nostdin','-xerror','-threads','2','-i',str(source),'-map','0:v:0',
           '-vsync','0']
@@ -204,37 +236,66 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
         args += ['-vf', f'setpts=PTS-STARTPTS,fps=fps={fps}:round=near']
     args += ['-f','rawvideo','-pix_fmt','rgb24','pipe:1']
     print(f'SeedVR2 → {folder}',flush=True)
-    if limit: args[-1:-1]=['-frames:v',str(size)]
+    if limit: args[-1:-1]=['-frames:v',str(size + int(blend))]
     with sp.Popen(args,stdout=sp.PIPE) as reader:
         try:
             while True:
                 stop()
-                want=size if previous is None else size-1
-                raw=reader.stdout.read(frame_bytes*want)
-                if not raw: break
-                if len(raw)%frame_bytes: raise ValueError('FFmpeg returned an incomplete video frame.')
-                batch=np.frombuffer(raw,np.uint8).reshape(-1,h,w,3)
-                n=len(batch)
-                part=folder/f'part_{len(files)+1:06}{ext}'
-                if part.exists():
-                    check(part,n)
-                else:
-                    skip=int(previous is not None)
-                    seq=np.concatenate(([previous] if skip else [])+[batch])
-                    pad=(1-len(seq))%4
-                    if pad: seq=np.concatenate([seq,np.repeat(seq[-1:],pad,axis=0)])
-                    print(f'{part.name} • {n} new frames',flush=True)
-                    out=process(seq)
-                    if len(out)!=len(seq): raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
+                skip = 0 if previous is None else overlap
+                want = size - skip
+                raw = reader.stdout.read(frame_bytes * want)
+                if not raw:
+                    break
+                if len(raw) % frame_bytes:
+                    raise ValueError('FFmpeg returned an incomplete video frame.')
+                batch = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+                n = len(batch)
+                seq = np.concatenate([previous, batch]) if skip else batch.copy()
+                del raw, batch, previous
+                # Look ahead without consuming a frame. The final window owns its entire
+                # remaining tail, even when it is exactly full or metadata is stale.
+                hold = overlap if blend and n == want and reader.stdout.peek(1) else 0
+                start = 0 if blend else skip
+                end = len(seq) - hold
+                index = len(files) + 1
+                part = folder / f'part_{index:06}{ext}'
+                exists = part.exists()
+                if exists:
+                    check(part, end - start)
+                # On resume only the last complete window before a gap needs replay.
+                # Its outgoing tail is independent of its incoming blend, even when
+                # the two touch: the last crossfade sample is entirely current.
+                need_tail = hold and (not limit or index < limit)
+                replay = need_tail and not (folder / f'part_{index+1:06}{ext}').exists()
+                if not exists or replay:
+                    pad = (1 - len(seq)) % 4
+                    if pad:
+                        seq = np.concatenate([seq, np.repeat(seq[-1:], pad, axis=0)])
+                    action = 'rebuilding overlap' if exists else f'{n} new frames'
+                    print(f'{part.name} • {action}', flush=True)
+                    out = process(seq)
+                    if len(out) != len(seq):
+                        raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
                     stop()
-                    encode(part,out[skip:skip+n],fps,mp4_crf)
-                    del out,seq
-                previous=batch[-1:].copy()
-                del raw,batch
+                    if not exists:
+                        if blend and skip:
+                            if tail is None:
+                                raise RuntimeError('Missing overlap context. Retry with the same settings.')
+                            blend_overlap(tail, out, stop)
+                        encode(part, out[start:end], fps, mp4_crf)
+                    tail = None
+                    if need_tail:
+                        tail = out[end:end+hold].copy()
+                    del out
+                else:
+                    tail = None
+                previous = seq[-overlap:].copy()
+                del seq
                 files.append(part)
-                done+=n
-                progress(done,total if done <= total else 0)
-                if limit and len(files)>=limit and n==want and (not total or done<total):
+                done += end - start
+                progress(done, total if done <= total else 0)
+                if limit and len(files) >= limit and (hold or (
+                        not blend and n == want and (not total or done < total))):
                     return part
             if reader.wait(): raise RuntimeError('FFmpeg could not decode the entire video.')
         finally:
