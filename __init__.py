@@ -119,5 +119,42 @@ class SeedVideoParts:
         preview['text'] = [str(output)]
         return {'ui': preview, 'result': (InputImpl.VideoFromFile(str(output)),)}
 
-NODE_CLASS_MAPPINGS={'SeedVideoParts':SeedVideoParts}
-NODE_DISPLAY_NAME_MAPPINGS={'SeedVideoParts':'SeedVR2 Video Upscaler by magshawk'}
+class MagshawkVideoInput:
+    """Load a video without adding the input file to the job's UI outputs."""
+    CATEGORY = 'video/SeedVR2'
+    DESCRIPTION = ('Select or upload a video without including the original in grouped '
+                   'job downloads. Use the built-in Load Video for its input preview.')
+    RETURN_TYPES = ('VIDEO',)
+    FUNCTION = 'load'
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        root = Path(folder_paths.get_input_directory())
+        names = [entry.name for entry in root.iterdir() if entry.is_file()]
+        videos = sorted(folder_paths.filter_files_content_types(names, ['video']))
+        return {'required': {'file': (videos, {'video_upload': True})}}
+
+    @staticmethod
+    def path(file):
+        root = Path(folder_paths.get_input_directory()).resolve()
+        source = (root / file).resolve()
+        if source.parent != root or not source.is_file():
+            raise ValueError('Select a video from the ComfyUI input directory.')
+        return source
+
+    @classmethod
+    def IS_CHANGED(cls, file):
+        return cls.path(file).stat().st_mtime_ns
+
+    def load(self, file):
+        return (InputImpl.VideoFromFile(str(self.path(file))),)
+
+
+NODE_CLASS_MAPPINGS = {
+    'SeedVideoParts': SeedVideoParts,
+    'MagshawkVideoInput': MagshawkVideoInput,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    'SeedVideoParts': 'SeedVR2 Video Upscaler by magshawk',
+    'MagshawkVideoInput': 'Load Video (No Asset) by magshawk',
+}
