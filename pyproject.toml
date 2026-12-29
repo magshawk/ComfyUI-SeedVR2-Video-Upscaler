@@ -1,6 +1,6 @@
 [project]
 name = "magshawk-seedvr2-video-upscaler"
-version = "1.0.0"
+version = "1.0.1"
 description = "Upscale video in small, resumable SeedVR2 batches with lossless FFV1 or disk-saving H.264 intermediates."
 license = { file = "LICENSE" }
 dependencies = []
