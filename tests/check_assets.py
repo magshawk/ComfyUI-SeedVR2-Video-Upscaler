@@ -32,6 +32,10 @@ class AssetTests(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[1] / 'SeedVR2_Video_Upscaler.json'
         graph = json.loads(workflow.read_text(encoding='utf-8'))
         by_id = {entry['id']: entry for entry in graph['nodes']}
+        widgets = by_id[126]['widgets_values_named']
+        self.assertEqual(widgets['temporal_overlap'], '5')
+        self.assertTrue(widgets['temporal_blend'])
+        self.assertEqual(by_id[126]['widgets_values'][-2:], ['5', True])
         loader = node.NODE_CLASS_MAPPINGS[by_id[73]['type']]()
         self.assertIn([1, 73, 0, 126, 0, 'VIDEO'], graph['links'])
         self.assertIn([4, 126, 0, 127, 0, 'VIDEO'], graph['links'])
