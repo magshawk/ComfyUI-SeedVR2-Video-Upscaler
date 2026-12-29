@@ -4,13 +4,13 @@ Follow the [installation instructions](README.md#install), restart ComfyUI and i
 
 ## Preview a segment
 
-Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the video preview on the node, or open the saved MP4 directly. Save Video also exports the test result if connected.
+Connect Load Video, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the test result on Save Video when connected directly, or on the upscaler when used alone.
 
 To finish the video, disable `test_one_part` and click **Run** again. The first segment is reused. A clip that fits in one batch may already have a complete master.
 
 ## Export and preview
 
-The `video` output points to the full-resolution master. With **save_disk_space** off, the FFV1 master and all segments use MKV. ComfyUI receives a separate H.264 preview up to 960 × 540 for display. The preview may look softer than the actual file. If it fails to encode, the master remains available.
+The `video` output points to the full-resolution master. With **save_disk_space** off, the FFV1 master and all segments use MKV. In standalone mode ComfyUI receives a separate H.264 preview up to 960 × 540 for display. The preview may look softer than the actual file. If it fails to encode, the master remains available.
 
 For a ProRes export, leave **save_disk_space** off and select MOV with ProRes in **Save Video**. Keep the MKV master for further editing or re-export. For less disk use, switch **save_disk_space** on. This creates H.264 video before export, so later conversion to ProRes cannot recover discarded information. Changing the intermediate format or active CRF starts a separate job. In FFV1 mode the CRF control is ignored.
 
@@ -18,7 +18,7 @@ The output is file-backed. You can use it without loading the whole clip into me
 
 - **Save Video** is the simplest way to name a file. Set `filename_prefix` to a name or relative path without an extension. The example uses `video/SeedVR2`. Available formats and codecs depend on your ComfyUI build. ComfyUI 0.49.2 includes MP4, MKV, WebM and MOV. Changing codec can take extra time and introduce another lossy encode.
 - **Other nodes** can take the same VIDEO output. If a node expects IMAGE batches, Get Video Components can decode the entire video into RAM. Avoid that route for long clips on memory-constrained systems.
-- **Assets** and inline previews depend on your ComfyUI version and settings. The upscaler reports the file using ComfyUI’s video preview format. The browser preview and a separate export may both appear. An output folder scan may also find individual segments. Use the console path if the preview is unavailable.
+- **Assets** and inline previews depend on your ComfyUI version and settings. When the built-in Save Video takes the upscaler’s VIDEO output directly, only Save Video reports a video for that connection. The master remains on disk even if export fails. If you insert an intermediate processing node, the upscaler reports its own preview as well. A folder scan may still list masters and segments separately. Use the console path if the preview is unavailable.
 
 ## Automatic cleanup
 
@@ -38,7 +38,7 @@ The node uses SeedVR2 preprocessing and conditioning, a tiled VAE, one Euler ste
 
 The output uses a constant frame rate. If the reported base and average rates differ by more than 0.1%, or only one is usable, FFmpeg converts timestamps while decoding. The node prefers the average rate and falls back to the base rate. This can repeat or drop frames to preserve playback timing. No intermediate video is required.
 
-The console shows the selected rate. A question mark in the progress count means the final frame count is unknown until decoding finishes. Check audio sync on the full output if the source has irregular timestamps.
+The console shows the selected rate. A question mark in the progress count means the final frame count is unknown until decoding finishes. If the decoded frame count differs from the header, ffprobe recounts the source frames before merging. A failed check preserves the segments. Check audio sync on the full output if the source has irregular timestamps.
 
 ## Recover a job
 
