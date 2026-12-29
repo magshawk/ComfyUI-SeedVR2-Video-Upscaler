@@ -41,6 +41,20 @@ def upscale(seq,model,vae,scale,tile,save_disk_space=False):
         pixels[index] = values.clamp(0, 1).mul_(np.iinfo(dtype).max).round_().numpy()
     return pixels
 
+def has_save_video(prompt, unique_id):
+    """Only delegate the preview to a direct built-in Save Video consumer."""
+    if unique_id is None or not isinstance(prompt, dict):
+        return False
+    for node in prompt.values():
+        if not isinstance(node, dict) or node.get('class_type') != 'SaveVideo':
+            continue
+        link = node.get('inputs', {}).get('video')
+        if (isinstance(link, (list, tuple)) and len(link) == 2
+                and str(link[0]) == str(unique_id) and link[1] == 0):
+            return True
+    return False
+
+
 class SeedVideoParts:
     DESCRIPTION = (
         "Unofficial ComfyUI node by magshawk. Upscale video in small batches "
@@ -92,7 +106,8 @@ class SeedVideoParts:
                    lambda seq:upscale(seq,model,vae,scale,tile_size,save_disk_space),
                    mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
                    delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf)
-        display = preview_file(output)
+        # Save Video publishes its own asset. Keep the file-backed VIDEO in both modes.
+        display = None if has_save_video(prompt, unique_id) else preview_file(output)
         bar.update_absolute(1000,1000)
         print(f'SeedVR2 complete: {output}',flush=True)
         relative = output.relative_to(Path(folder_paths.get_output_directory()) / 'SeedVR2')
