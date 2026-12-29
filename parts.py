@@ -9,6 +9,24 @@ def probe(path,count=False):
     streams=json.loads(sp.check_output(args+[str(path)]))['streams']
     return next(s for s in streams if s['codec_type']=='video'),any(s['codec_type']=='audio' for s in streams)
 
+def verify_frame_total(source, done, expected, folder):
+    """Container nb_frames can be stale, e.g. after concatenation."""
+    if not done:
+        raise ValueError(f'No frames decoded from {source}. Saved segments are in {folder}.')
+    if not expected or expected == done:
+        return
+    print(f'SeedVR2: header reports {expected} frames, decoded {done}. '
+          'Verifying the source with ffprobe before merging.', flush=True)
+    result = sp.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+                     '-count_frames', '-show_entries', 'stream=nb_read_frames',
+                     '-of', 'csv=p=0', str(source)], capture_output=True, text=True)
+    counted = result.stdout.strip()
+    if result.returncode or result.stderr.strip() or counted != str(done):
+        raise ValueError(f'Decoded {done} frames, header reports {expected}, '
+                         f'ffprobe counted {counted or "unknown"}. '
+                         f'Saved segments are in {folder}. {result.stderr.strip()}')
+
+
 def check(path,num):
     stream,_=probe(path,True)
     if int(stream['nb_read_packets'])!=num:
@@ -180,7 +198,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     files=[]
     previous=None
     frame_bytes=w*h*3
-    args=['ffmpeg','-v','error','-nostdin','-threads','2','-i',str(source),'-map','0:v:0',
+    args=['ffmpeg','-v','error','-nostdin','-xerror','-threads','2','-i',str(source),'-map','0:v:0',
           '-vsync','0']
     if normalize:
         args += ['-vf', f'setpts=PTS-STARTPTS,fps=fps={fps}:round=near']
@@ -215,7 +233,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 del raw,batch
                 files.append(part)
                 done+=n
-                progress(done,total)
+                progress(done,total if done <= total else 0)
                 if limit and len(files)>=limit and n==want and (not total or done<total):
                     return part
             if reader.wait(): raise RuntimeError('FFmpeg could not decode the entire video.')
@@ -223,8 +241,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
             if reader.poll() is None:
                 reader.terminate()
                 reader.stdout.close()
-    if not done or (total and total!=done):
-        raise ValueError(f'Decoded {done} frames. Expected {total}. Saved segments are in {folder}.')
+    stop()
+    verify_frame_total(source, done, total, folder)
     stop()
     cleanup = delete_parts and not limit
     merge(folder, source, files, done, audio, fps, verify_decode=cleanup)
