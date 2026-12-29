@@ -6,9 +6,9 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 [Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Troubleshooting](GUIDE.md)
 
-![ComfyUI workflow connecting Load Video, the SeedVR2 model and VAE to the upscaler and Save Video](docs/workflow.png)
+![Load Video (No Asset), the 3B INT8 model and VAE connected to the SeedVR2 upscaler and Save Video](docs/workflow.png)
 
-*Earlier example layout. The current workflow uses Load Video (No Asset) by magshawk in the same position.*
+*The v1.1.0 example uses 2× scaling, 9 frames per batch and a 5-frame overlap with blending enabled.*
 
 ## How it saves memory
 
