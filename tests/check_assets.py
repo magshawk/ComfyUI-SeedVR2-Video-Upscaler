@@ -1,5 +1,6 @@
 """Check UI output routing without a ComfyUI installation or GPU."""
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -22,8 +23,39 @@ def load_node():
 
 
 class AssetTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.node = load_node()
+
+    def test_input(self):
+        node = self.node
+        workflow = Path(__file__).resolve().parents[1] / 'SeedVR2_Video_Upscaler.json'
+        graph = json.loads(workflow.read_text(encoding='utf-8'))
+        by_id = {entry['id']: entry for entry in graph['nodes']}
+        loader = node.NODE_CLASS_MAPPINGS[by_id[73]['type']]()
+        self.assertIn([1, 73, 0, 126, 0, 'VIDEO'], graph['links'])
+        self.assertIn([4, 126, 0, 127, 0, 'VIDEO'], graph['links'])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'input'
+            root.mkdir()
+            src = root / 'Ga\u030ar i snøstorm 3.mp4'
+            src.touch()
+            (Path(tmp) / 'outside.mp4').touch()
+            node.folder_paths.get_input_directory.return_value = str(root)
+            node.folder_paths.filter_files_content_types.side_effect = lambda files, types: files
+            choices, options = loader.INPUT_TYPES()['required']['file']
+            self.assertEqual(choices, [src.name])
+            self.assertTrue(options['video_upload'])
+            self.assertEqual(loader.IS_CHANGED(src.name), src.stat().st_mtime_ns)
+            node.InputImpl.VideoFromFile.side_effect = Path
+            node.ui.PreviewVideo.reset_mock()
+            self.assertEqual(loader.load(src.name), (src.resolve(),))
+            node.ui.PreviewVideo.assert_not_called()
+            with self.assertRaises(ValueError):
+                loader.load('../outside.mp4')
+
     def test_output(self):
-        node = load_node()
+        node = self.node
         node.InputImpl.VideoFromFile.side_effect = Path
         node.ui.PreviewVideo.return_value.as_dict.side_effect = lambda: {'images': ['preview']}
         video = SimpleNamespace(get_stream_source=lambda: 'input.mp4')
