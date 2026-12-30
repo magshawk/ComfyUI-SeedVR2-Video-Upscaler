@@ -58,7 +58,7 @@ The model sees some of the same source frames in consecutive windows. With blend
 | 5 | 1 | 1 |
 | 9 or 13 | 5 | 5 |
 | 17 to 29 | 5 | 9 |
-| 33 to 65 | 9 | 9 |
+| 33 to 129 | 9 | 9 |
 
 **1** selects the original single-frame context. **auto** adapts to batch size only. Larger requests are capped to the maximum in the table. The console prints the actual overlap, blending state and stride (new frames per full window). With 17 frames and overlap 5, each subsequent full window advances 12 frames. With overlap 9 it advances 8. Smaller strides require more model calls.
 
@@ -147,27 +147,22 @@ for changes in texture or visible seams. These are test cases, not speed claims.
   This branch resets the process-wide peak counters on that device for each
   computed batch, which may affect other profilers. Other backends show n/a.
 
-### VAE experiments
+### Larger batches and higher resolutions
 
-Keep **tiled_vae** on for the original memory-saving behavior. The default
-**vae_temporal_size** is 16 frames with a fixed four-frame VAE overlap.
-This setting is independent of the overlap between video parts. Spatial
-**tile_size** now accepts up to 1024. Larger values may increase VRAM use.
+Keep **tiled_vae** on for low-memory operation. Turning it off requests standard
+ComfyUI VAE encoding and decoding. The node still batches and blends video.
+ComfyUI may retry with tiling on low memory. Record any "retrying with tiled VAE"
+warnings. If a job fails, enable tiling or reduce frames per part.
 
-Switch **tiled_vae** off to request standard ComfyUI VAE encoding and decoding.
-This keeps video batching and blending enabled. Both VAE tile controls are
-ignored. ComfyUI may retry with tiling if it runs out of memory. If you see
-a "retrying with tiled VAE" warning, record the run as a fallback. If the job
-fails, turn tiling back on or reduce frames_per_part.
+For comparison with [the measured runs](README.md#benchmarks), keep the
+same 144-frame source, 1.20× scale, overlap 5, blending on and MP4 CRF 15.
+Disable tiled VAE. Increase frames per part gradually from G3 (65) to L (81),
+M (97) and N (129). Use a fresh job name each time. Each of L–N has one full
+batch and one shorter batch. Compare first-batch output fps as well as total
+time. For sustained throughput use a longer clip with several full batches.
 
-| Run | frames_per_part | tiled_vae | tile_size | vae_temporal_size |
-| --- | ---: | --- | ---: | ---: |
-| F | 49 | on | 512 | 16 |
-| G | 33 | off | ignored | ignored |
-| H | 33 | on | 512 | 32 |
-| I | 33 | on | 512 | 64 |
-| J | 33 | on | 768 | 16 |
-
-Compare G through J against E. For G, try a single part first with a separate
-job name to check memory. Use a fresh name for the full clip. Review image
-detail, color and motion across batch boundaries before choosing a setting.
+For a higher-resolution check, try the same source at 2× (1920 × 1440).
+Start with 9 frames per part, 256-pixel tiles and **test_one_part** on.
+Check memory and image quality before trying larger batches or disabling tiling.
+For a complete run use a new job name and turn **test_one_part** off.
+Inspect motion and texture across joins and check audio sync.

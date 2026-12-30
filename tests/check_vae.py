@@ -45,7 +45,10 @@ class VaeTests(unittest.TestCase):
     def test_defaults(self):
         inputs = self.node.SeedVideoParts.INPUT_TYPES()
         self.assertTrue(inputs['optional']['tiled_vae'][1]['default'])
-        self.assertEqual(inputs['optional']['vae_temporal_size'][1]['default'], 16)
+        self.assertNotIn('vae_temporal_size', inputs['optional'])
+        self.assertNotIn('benchmark_mode', inputs['optional'])
+        sizes = inputs['required']['frames_per_part'][1]
+        self.assertEqual([sizes[k] for k in ('min', 'max', 'step', 'default')], [5, 129, 4, 9])
         self.assertEqual(inputs['required']['tile_size'][1]['max'], 1024)
         settings, calls = self.simulate()
         self.assertEqual(settings, dict(scale=1.2, tile=512, name='test'))
@@ -56,14 +59,14 @@ class VaeTests(unittest.TestCase):
         settings, calls = self.simulate(tiled_vae=False)
         self.assertEqual(settings, dict(scale=1.2, name='test', tiled_vae=False))
         self.assertEqual(calls, [('VAEEncode', {}), ('VAEDecode', {})])
-        self.assertEqual((settings, calls), self.simulate(1024, tiled_vae=False, vae_temporal_size=64))
+        self.assertEqual((settings, calls), self.simulate(1024, tiled_vae=False))
 
-    def test_temporal(self):
-        settings, calls = self.simulate(1024, vae_temporal_size=32)
-        self.assertEqual(settings['vae_temporal_size'], 32)
+    def test_large_tiles(self):
+        settings, calls = self.simulate(1024)
+        self.assertEqual(settings['tile'], 1024)
         self.assertEqual(len(calls), 2)
         for name, params in calls:
-            self.assertEqual(params, dict(tile_size=1024, overlap=256, temporal_size=32, temporal_overlap=4))
+            self.assertEqual(params, dict(tile_size=1024, overlap=256, temporal_size=16, temporal_overlap=4))
 
 
 if __name__ == '__main__':

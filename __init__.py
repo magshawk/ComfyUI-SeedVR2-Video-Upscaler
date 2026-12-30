@@ -21,7 +21,7 @@ def call(name,**kwargs):
     return getattr(val,'result',val)
 
 def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id,perf,
-            tiled_vae=True, vae_temporal_size=16):
+            tiled_vae=True):
     def stage(label, start, end, fn, *args, **kwargs):
         job.stage(start, end)
         with mapped_progress(comfy.utils, node_id, job.translate):
@@ -38,7 +38,7 @@ def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id,perf,
     if tiled_vae:
         encoder, decoder = 'VAEEncodeTiled', 'VAEDecodeTiled'
         params.update(tile_size=tile, overlap=tile//4,
-                      temporal_size=vae_temporal_size, temporal_overlap=4)
+                      temporal_size=16, temporal_overlap=4)
     pixels=stage("preprocess", 0,0.05,call,'SeedVR2Preprocess',resized_images=resized)[0]
     latent=stage("VAE encode", 0.05,0.25,call,encoder,pixels=pixels,**params)[0]
     del pixels
@@ -86,7 +86,8 @@ class SeedVideoParts:
     def INPUT_TYPES(cls):
         return {'required':{'video':('VIDEO',),'model':('MODEL',),'vae':('VAE',),
           'scale':('FLOAT',{'default':2.0,'min':1.0,'max':4.0,'step':0.05}),
-          'frames_per_part':('INT',{'default':9,'min':5,'max':65,'step':4}),
+          'frames_per_part':('INT',{'default':9,'min':5,'max':129,'step':4,
+              'tooltip':'Larger batches need more memory and take longer to resume after interruption. Test a single part first.'}),
           'tile_size':('INT',{'default':256,'min':128,'max':1024,'step':64,
               'tooltip':'Spatial VAE tile size. Larger tiles may need more VRAM. Ignored when tiled_vae is off.'}),
           'test_one_part':('BOOLEAN',{'default':False}),
@@ -102,9 +103,7 @@ class SeedVideoParts:
              'temporal_blend':('BOOLEAN',{'default':True,
                  'tooltip':'Crossfade matching frames on the CPU when overlap exceeds 1. Disable for context only.'}),
              'tiled_vae':('BOOLEAN',{'default':True,
-                 'tooltip':'Off uses standard ComfyUI VAE encoding and decoding. This may require much more VRAM. ComfyUI may retry with tiling on low memory.'}),
-             'vae_temporal_size':('INT',{'default':16,'min':8,'max':64,'step':4,'advanced':True,
-                 'tooltip':'Frames per temporal VAE tile. Ignored when tiled_vae is off. Does not change the overlap between video parts.'})},
+                 'tooltip':'Off uses standard ComfyUI VAE encoding and decoding. This may require much more VRAM. ComfyUI may retry with tiling on low memory.'})},
           'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID'}}
     RETURN_TYPES=('VIDEO',)
     RETURN_NAMES=('video',)
@@ -116,20 +115,18 @@ class SeedVideoParts:
 
     def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False,
              save_disk_space=False,mp4_crf=15,temporal_overlap='1',temporal_blend=True,
-             tiled_vae=True,vae_temporal_size=16):
-        if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
+             tiled_vae=True):
+        if not 5 <= frames_per_part <= 129 or frames_per_part % 4 != 1:
+            raise ValueError('Choose 5, 9, 13 or another multiple of four plus one up to 129.')
         device = mm.get_torch_device()
         cuda = torch.cuda if device.type == "cuda" and torch.cuda.is_available() else None
         perf = Performance(cuda, device)
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
         settings=dict(scale=scale,tile=tile_size,name=job_name)
-        # Preserve existing job IDs for default tiled runs. Standard VAE
-        # ignores both tile controls, including for resume and cache lookup.
+        # Keep the original cache keys for tiled jobs.
         if tiled_vae:
-            if vae_temporal_size != 16:
-                settings['vae_temporal_size'] = vae_temporal_size
-            print(f'SeedVR2 | VAE tiled | tile={tile_size} | temporal={vae_temporal_size}', flush=True)
+            print(f'SeedVR2 | VAE tiled | tile={tile_size}', flush=True)
         else:
             del settings['tile']
             settings['tiled_vae'] = False
@@ -143,7 +140,7 @@ class SeedVideoParts:
         job = JobProgress(bar.update_absolute)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
                    lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space,job,unique_id,perf,
-                                             tiled_vae,vae_temporal_size),
+                                             tiled_vae),
                    mm.throw_exception_if_processing_interrupted,limit=1 if test_one_part else 0,job=job,perf=perf,
                    delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf,
                    temporal_overlap=0 if temporal_overlap == 'auto' else int(temporal_overlap),

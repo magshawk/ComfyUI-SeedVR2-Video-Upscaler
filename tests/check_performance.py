@@ -53,7 +53,27 @@ def integration(root):
             assert abs(sum(perf.totals.values()) - perf.seconds) < 1e-6
 
 
+def large_windows(root):
+    source = root / 'large.mkv'
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                    'testsrc2=size=96x64:rate=24', '-frames:v', '144', str(source)], check=True)
+    for size, last in [(81, 69), (97, 53), (129, 21)]:
+        perf = Performance()
+        seen = []
+
+        def process(seq, target):
+            seen.append(len(seq))
+            return seq.copy()
+
+        result = run(source, root, {}, size, process, perf=perf, temporal_overlap=5,
+                     save_disk_space=True)
+        check(result, 144)
+        assert seen == [size, last]
+        assert (perf.frames, perf.batches, perf.reused) == (144, 2, 0)
+
+
 counters()
 with TemporaryDirectory() as tmp:
     integration(Path(tmp))
+    large_windows(Path(tmp))
 print('OK timing, peak memory, overlap, short batch, resume, cache and merge')

@@ -4,7 +4,7 @@
 
 Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a time, runs SeedVR2 on that batch, and saves each finished segment to disk. FFmpeg joins the segments into a master file and adds the first audio track from the source. You can resume after an interruption.
 
-[Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Troubleshooting](GUIDE.md)
+[Example workflow](SeedVR2_Video_Upscaler.json) · [Model downloads](#model-downloads) · [Benchmarks](#benchmarks) · [Troubleshooting](GUIDE.md)
 
 ![Load Video (No Asset), the 3B INT8 model and VAE connected to the SeedVR2 upscaler and Save Video](docs/workflow.png)
 
@@ -12,7 +12,7 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 ## How it saves memory
 
-Loading and resizing every frame of a long video at once can exhaust system RAM. Processing too many frames together can also exhaust VRAM. This node limits the number of frames in each batch and uses tiled VAE encoding and decoding. Longer videos take more time and disk space, while the batch size stays fixed.
+Loading and resizing every frame of a long video at once can exhaust system RAM. Processing too many frames together can also exhaust VRAM. This node limits the number of frames in each batch and uses tiled VAE encoding and decoding by default. Longer videos take more time and disk space, while the batch size stays fixed.
 
 The model and a single batch still need to fit. At **2×**, a 1280 × 720 clip becomes 2560 × 1440, with four times as many pixels per frame. Start with the 3B model and test one segment before processing a long clip.
 
@@ -66,8 +66,9 @@ Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the
 | Control | Default | What to change |
 | --- | --- | --- |
 | `scale` | 2.00 | Scales both axes after accounting for pixel shape. Try 1.50 or 1.25 if a frame is too large. |
-| `frames_per_part` | 9 | Try 5 first if you run out of VRAM. Larger batches can improve consistency. Valid sizes are 5, 9, 13 and so on up to 65. |
-| `tile_size` | 256 | Try 128 if the VAE runs out of memory. Smaller tiles can leave seams. |
+| `frames_per_part` | 9 | Try 5 first if you run out of VRAM. Larger batches can improve consistency. Valid sizes are 5, 9, 13 and so on up to 129. Try larger sizes gradually. |
+| `tile_size` | 256 | Choose 128–1024 pixels. Smaller tiles can reduce memory use but may leave seams. Ignored when tiling is off. |
+| `tiled_vae` | On | Turn off to try standard VAE encoding and decoding. This can be faster if the video fits in memory. |
 | `test_one_part` | Off | Enable to check the first batch before a full run. |
 | `job_name` | v1 | Change to start a separate job with the same source and settings. |
 | `delete_parts_after_merge` | Off | Remove the job’s silent segments after verifying the merged master. Test runs always keep segments. |
@@ -81,6 +82,41 @@ Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the
 If texture changes at regular intervals, try **17 frames per part, overlap 5, blending on** if 17 frames already fit on your GPU. For smaller GPUs the example uses 9 frames and overlap 5. Each subsequent batch then advances by 4 frames. More overlap costs processing time and system RAM. The batch size remains the upper limit on frames sent to the model.
 
 Compare a short clip with `test_one_part` **off**. A single segment cannot show a transition. See [temporal overlap](GUIDE.md#temporal-overlap) for the automatic presets, memory tradeoffs and resume behavior.
+
+## Benchmarks
+
+On an RTX 3060 (12 GB VRAM, 32 GB system RAM), the fastest run took **5 min 06 s**
+for 144 frames. At the same 33 frames per part, turning off VAE tiling reduced
+time from 7 min 54 s with 512-pixel tiles to 5 min 29 s. The PyTorch allocation
+peak rose from 1.70 to 3.79 GiB. Try a short clip before choosing settings for
+a longer job. Larger output dimensions can change the memory requirements substantially.
+
+All runs used SeedVR2 3B INT8, the FP16 VAE and the same 960 × 540 source
+with a 3:4 pixel aspect ratio. At 1.20× the output was 1152 × 864 with square
+pixels. Overlap was 5 frames with blending on. Each run used fresh H.264
+segments at CRF 15. The example workflow uses more conservative settings.
+
+| Run | Frames per part | VAE tile (px) | Node time (min:sec) | Output fps | Peak allocated (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A | 25 | 256 | 10:27 | 0.230 | 1.34 |
+| B | 25 | 384 | 9:22 | 0.256 | 1.34 |
+| C | 33 | 384 | 8:45 | 0.274 | 1.70 |
+| D | 49 | 384 | 8:27 | 0.284 | 2.42 |
+| E | 33 | 512 | 7:54 | 0.304 | 1.70 |
+| F | 49 | 512 | 7:37 | 0.316 | 2.42 |
+| G | 33 | Off | 5:29 | 0.438 | 3.79 |
+| G2 | 49 | Off | 5:17 | 0.455 | 3.79 |
+| G3 | 65 | Off | 5:06 | 0.472 | 3.79 |
+| H | 33 | 512 | 7:53 | 0.305 | 1.70 |
+| J | 33 | 768 | 7:49 | 0.307 | 2.74 |
+| K | 33 | 1024 | 6:40 | 0.360 | 3.78 |
+
+Each row represents one run. H repeated E with an experimental temporal setting
+that the [SeedVR2 VAE ignores](https://github.com/Comfy-Org/ComfyUI/blob/b1236404b5548be324833da7504bf4152eface82/comfy/ldm/seedvr/vae.py#L1482-L1500).
+Node time includes merging and verification and excludes the downstream Save Video
+node. Output fps covers newly processed batches. Peak allocation measures PyTorch
+tensors on the selected GPU. Total VRAM use can be higher.
+[How to benchmark your own clips](GUIDE.md#benchmarking-this-development-branch)
 
 ## Output and recovery
 
