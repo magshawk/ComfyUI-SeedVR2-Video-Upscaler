@@ -1,4 +1,5 @@
 """Exercise VAE dispatch and job identity with simulated ComfyUI nodes."""
+import logging
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -14,7 +15,7 @@ class VaeTests(unittest.TestCase):
         self.node.mm.get_torch_device.return_value.type = 'cpu'
         self.node.comfy.utils.PROGRESS_BAR_HOOK = None
 
-    def simulate(self, tile=512, **options):
+    def simulate(self, tile=512, debug=False, **options):
         node = self.node
         vae = object()
         calls = []
@@ -32,11 +33,16 @@ class VaeTests(unittest.TestCase):
 
         def run(source, root, settings, size, process, *args, **kwargs):
             perf = kwargs['perf']
-            perf.begin(perf.clock())
+            self.assertEqual(perf is not None, debug)
+            if perf is not None:
+                perf.begin(perf.clock())
             result = process(np.zeros((5, 8, 8, 3)), (8, 8))
             self.assertEqual(result.shape, (5, 8, 8, 3))
             return Path(root) / 'job' / 'final.mp4'
 
+        logger = logging.getLogger(node.__name__)
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.DEBUG if debug else logging.INFO)
         with patch.object(node, 'call', dispatch), patch.object(node, 'run', side_effect=run) as runner:
             node.SeedVideoParts().save(MagicMock(), None, vae, 1.2, 33, tile, False, 'test',
                                        save_disk_space=True, **options)
@@ -51,6 +57,8 @@ class VaeTests(unittest.TestCase):
         self.assertEqual([sizes[k] for k in ('min', 'max', 'step', 'default')], [5, 129, 4, 9])
         self.assertEqual(inputs['required']['tile_size'][1]['max'], 1024)
         settings, calls = self.simulate()
+        self.node.mm.get_torch_device.assert_not_called()
+        self.assertEqual((settings, calls), self.simulate(debug=True))
         self.assertEqual(settings, dict(scale=1.2, tile=512, name='test'))
         params = dict(tile_size=512, overlap=128, temporal_size=16, temporal_overlap=4)
         self.assertEqual(calls, [('VAEEncodeTiled', params), ('VAEDecodeTiled', params)])

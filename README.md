@@ -85,7 +85,7 @@ Compare a short clip with `test_one_part` **off**. A single segment cannot show 
 
 ## Benchmarks
 
-On an RTX 3060 (12 GB VRAM, 32 GB system RAM), the fastest run took **5 min 06 s**
+On an RTX 3060 (12 GB VRAM, 32 GB system RAM), the fastest run took **4 min 55 s**
 for 144 frames. At the same 33 frames per part, turning off VAE tiling reduced
 time from 7 min 54 s with 512-pixel tiles to 5 min 29 s. The PyTorch allocation
 peak rose from 1.70 to 3.79 GiB. Try a short clip before choosing settings for
@@ -110,13 +110,19 @@ segments at CRF 15. The example workflow uses more conservative settings.
 | H | 33 | 512 | 7:53 | 0.305 | 1.70 |
 | J | 33 | 768 | 7:49 | 0.307 | 2.74 |
 | K | 33 | 1024 | 6:40 | 0.360 | 3.78 |
+| L | 81 | Off | 4:55 | 0.489 | 3.87 |
+| M | 97 | Off | 4:56 | 0.488 | 4.60 |
+
+For this clip, 81 frames per part matched the speed of 97 within half a second
+while using 0.73 GiB less peak allocated memory. Both runs processed two batches.
+No 2× timing was measured. For higher resolutions start with the example settings.
 
 Each row represents one run. H repeated E with an experimental temporal setting
 that the [SeedVR2 VAE ignores](https://github.com/Comfy-Org/ComfyUI/blob/b1236404b5548be324833da7504bf4152eface82/comfy/ldm/seedvr/vae.py#L1482-L1500).
 Node time includes merging and verification and excludes the downstream Save Video
 node. Output fps covers newly processed batches. Peak allocation measures PyTorch
 tensors on the selected GPU. Total VRAM use can be higher.
-[How to benchmark your own clips](GUIDE.md#benchmarking-this-development-branch)
+[How to benchmark your own clips](GUIDE.md#benchmarking)
 
 ## Output and recovery
 
@@ -132,6 +138,8 @@ To resume, run again with the same file, filename, models and settings. The node
 
 ## Limits
 
+- Use local video files. Direct URLs and UNC paths are unsupported. The protocol restrictions apply to this node’s FFmpeg and FFprobe inputs. They do not sandbox access to the filesystem.
+
 - Use SDR footage with aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
 - Lossless refers to intermediate storage. The source is decoded to 8-bit RGB for model input, and the model output is clipped to [0, 1] and quantized to 16-bit RGB in FFV1 mode. The final export may reduce precision or use lossy compression. Subtitles and extra tracks are omitted.
 - Overlapping batches may still show changes in detail or brightness. Blending may soften fine detail.
@@ -144,6 +152,13 @@ From the cloned repository directory, run `git pull --ff-only` and restart Comfy
 To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.
 
 Run `python tests/check_assets.py` to check preview routing with simulated ComfyUI nodes.
+
+## Changes in 1.3.0
+
+- Keep VAE tiling enabled by default or disable it for faster processing when memory permits.
+- Choose up to 129 frames per part and up to 1024 pixels per VAE tile.
+- Compare [RTX 3060 benchmarks](#benchmarks) and enable detailed timings through debug logging.
+- Restrict FFmpeg and FFprobe input protocols to files and raw frames supplied through stdin.
 
 ## Changes in 1.2.0
 

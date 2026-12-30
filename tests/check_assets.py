@@ -35,7 +35,8 @@ class AssetTests(unittest.TestCase):
         widgets = by_id[126]['widgets_values_named']
         self.assertEqual(widgets['temporal_overlap'], '5')
         self.assertTrue(widgets['temporal_blend'])
-        self.assertEqual(by_id[126]['widgets_values'][-2:], ['5', True])
+        self.assertTrue(widgets['tiled_vae'])
+        self.assertEqual(by_id[126]['widgets_values'][-3:], ['5', True, True])
         loader = node.NODE_CLASS_MAPPINGS[by_id[73]['type']]()
         self.assertIn([1, 73, 0, 126, 0, 'VIDEO'], graph['links'])
         self.assertIn([4, 126, 0, 127, 0, 'VIDEO'], graph['links'])

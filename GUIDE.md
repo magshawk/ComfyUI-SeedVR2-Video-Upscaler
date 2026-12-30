@@ -104,18 +104,23 @@ Change `job_name` after replacing model weights under the same filename or to st
 If only the merge failed, rerun the job first. You can also run the following command from the job folder once all segments and `parts.txt` are present. Replace the source path with your original video. For FFV1 segments use MKV with PCM audio.
 
 ```bash
-ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a pcm_f32le manual.mkv
+ffmpeg -n -f concat -safe 1 -protocol_whitelist file -i parts.txt -protocol_whitelist file -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a pcm_f32le manual.mkv
 ```
 
 For H.264 segments use MP4.
 
 ```bash
-ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4
+ffmpeg -n -f concat -safe 1 -protocol_whitelist file -i parts.txt -protocol_whitelist file -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4
 ```
 
 The node pads odd output dimensions by one pixel for H.264 encoding. See [format limits](README.md#limits) before processing a long clip. If a job fails, keep the traceback from the ComfyUI console for troubleshooting.
 
-## Benchmarking this development branch
+## Benchmarking
+
+Start ComfyUI with `--verbose DEBUG` to print per-stage timing and peak allocated
+memory. Normal logging keeps progress and ETA without extra profiling or GPU
+synchronization. Debug logging can also increase output from other nodes.
+
 
 Run the same short clip (about 5 seconds at 30 fps) with **test_one_part off**.
 Use a new **job_name** for every run, including repeats. Keep the model,
@@ -144,7 +149,7 @@ for changes in texture or visible seams. These are test cases, not speed claims.
 - On CUDA, synchronization at stage boundaries can add overhead. Peak allocated
   memory is the PyTorch allocator peak on ComfyUI's selected device, including
   resident tensors. It excludes unused reserved memory and other processes.
-  This branch resets the process-wide peak counters on that device for each
+  Debug profiling resets the process-wide peak counters on that device for each
   computed batch, which may affect other profilers. Other backends show n/a.
 
 ### Larger batches and higher resolutions
@@ -156,8 +161,8 @@ warnings. If a job fails, enable tiling or reduce frames per part.
 
 For comparison with [the measured runs](README.md#benchmarks), keep the
 same 144-frame source, 1.20× scale, overlap 5, blending on and MP4 CRF 15.
-Disable tiled VAE. Increase frames per part gradually from G3 (65) to L (81),
-M (97) and N (129). Use a fresh job name each time. Each of L–N has one full
+Disable tiled VAE. Increase frames per part gradually from G3 (65) to L (81)
+and M (97). Use a fresh job name each time. Each of L and M has one full
 batch and one shorter batch. Compare first-batch output fps as well as total
 time. For sustained throughput use a longer clip with several full batches.
 

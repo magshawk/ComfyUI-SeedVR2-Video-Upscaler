@@ -3,12 +3,18 @@ from pathlib import Path
 from fractions import Fraction
 import numpy as np
 
+# Restrict every input individually, including nested protocols and concat.
+# Raw RGB is supplied by the node via stdin. All other inputs are local files.
+FILE_INPUT = ('-protocol_whitelist', 'file', '-i')
+PIPE_INPUT = ('-protocol_whitelist', 'pipe', '-i', 'pipe:0')
+
+
 def probe(path,count=False):
     args=['ffprobe','-v','error','-show_streams','-of','json']
     if count: args+=['-count_packets']
     if not count:
         args += ['-show_entries', 'format=duration']
-    info = json.loads(sp.check_output(args + [str(path)]))
+    info = json.loads(sp.check_output(args + [*FILE_INPUT, str(path)]))
     streams = info['streams']
     video = next(s for s in streams if s['codec_type'] == 'video')
     video['container_duration'] = info.get('format', {}).get('duration')
@@ -24,7 +30,7 @@ def verify_frame_total(source, done, expected, folder):
           'Verifying the source with ffprobe before merging.', flush=True)
     result = sp.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
                      '-count_frames', '-show_entries', 'stream=nb_read_frames',
-                     '-of', 'csv=p=0', str(source)], capture_output=True, text=True)
+                     '-of', 'csv=p=0', *FILE_INPUT, str(source)], capture_output=True, text=True)
     counted = result.stdout.strip()
     if result.returncode or result.stderr.strip() or counted != str(done):
         raise ValueError(f'Decoded {done} frames, header reports {expected}, '
@@ -45,7 +51,7 @@ def encode(path, images, fps, crf=15):
     tmp = path.with_suffix('.partial' + path.suffix)
     pixel_format = 'gbrp16le' if lossless else 'rgb24'
     args = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', pixel_format,
-            '-s', f'{w}x{h}', '-framerate', str(fps), '-i', 'pipe:0', '-threads', '3']
+            '-s', f'{w}x{h}', '-framerate', str(fps), *PIPE_INPUT, '-threads', '3']
     if lossless:
         args += ['-vf', 'setsar=1', '-c:v', 'ffv1', '-level', '3', '-slicecrc', '1', '-pix_fmt', pixel_format]
     else:
@@ -95,8 +101,8 @@ def merge(folder,source,files,num,audio,fps,verify_decode=False,job=None,stop=la
     listing=folder/'parts.txt'
     listing.write_text(''.join(f"file '{f.name}'\n" for f in files))
     tmp = folder / ('final.partial' + ext)
-    args=['ffmpeg','-v','error','-nostdin','-y','-f','concat','-safe','1','-i',str(listing),
-          '-i',str(source),'-map','0:v:0','-map','1:a:0?','-c:v','copy']
+    args=['ffmpeg','-v','error','-nostdin','-y','-f','concat','-safe','1',*FILE_INPUT, str(listing),
+          *FILE_INPUT, str(source),'-map','0:v:0','-map','1:a:0?','-c:v','copy']
     if ext == '.mkv':
         # Matroska timestamps have millisecond precision. Round absolute positions
         # instead of accumulating rounding errors from individual segment lengths.
@@ -110,7 +116,7 @@ def merge(folder,source,files,num,audio,fps,verify_decode=False,job=None,stop=la
                  '-video_track_timescale', str(fps.numerator*100), '-movflags', '+faststart']
         if audio:
             codec = sp.check_output(['ffprobe','-v','error','-select_streams','a:0',
-                '-show_entries','stream=codec_name','-of','csv=p=0',str(source)], text=True).strip()
+                '-show_entries','stream=codec_name','-of','csv=p=0', *FILE_INPUT, str(source)], text=True).strip()
             args += ['-c:a','copy'] if codec == 'aac' else ['-c:a','aac','-b:a','192k']
     args.append(str(tmp))
     finish_video(args, num, job, 950, 980, stop)
@@ -120,7 +126,7 @@ def merge(folder,source,files,num,audio,fps,verify_decode=False,job=None,stop=la
     if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
     if verify_decode:
         # Decode the candidate to a null sink before replacing a good master.
-        finish_video(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', '-i', str(tmp),
+        finish_video(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', *FILE_INPUT, str(tmp),
                 '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], num, job, 980, 990, stop)
     tmp.replace(folder / ('final' + ext))
 
@@ -240,7 +246,11 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     blend = overlap > 1 and temporal_blend
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         raise RuntimeError('Install ffmpeg and ffprobe on the computer running ComfyUI.')
+    if str(source).startswith(('\\\\', '//')):
+        raise ValueError('Use a local video file rather than a network share.')
     source=Path(source).resolve(strict=True)
+    if not source.is_file() or source.drive.startswith('\\\\'):
+        raise ValueError('Select a regular local video file.')
     meta,audio=probe(source)
     if meta.get('color_transfer') in ('smpte2084','arib-std-b67'):
         raise ValueError('Convert HDR footage to SDR before upscaling.')
@@ -290,7 +300,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     previous=None
     tail=None
     frame_bytes=w*h*3
-    args=['ffmpeg','-v','error','-nostdin','-xerror','-threads','2','-i',str(source),'-map','0:v:0',
+    args=['ffmpeg','-v','error','-nostdin','-xerror','-threads','2',*FILE_INPUT, str(source),'-map','0:v:0',
           '-vsync','0']
     if normalize:
         args += ['-vf', f'setpts=PTS-STARTPTS,fps=fps={fps}:round=near']
@@ -410,7 +420,7 @@ def preview_file(master):
         return preview
     tmp = preview.with_suffix('.partial.mp4')
     try:
-        sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', '-i', str(master),
+        sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', *FILE_INPUT, str(master),
                 '-map', '0:v:0', '-map', '0:a:0?', '-vf',
                 "scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
                 '-c:v', 'libx264', '-threads', '3', '-preset', 'veryfast', '-crf', '24',

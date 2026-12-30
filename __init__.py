@@ -1,4 +1,5 @@
 from pathlib import Path
+import logging
 import os
 import torch
 import folder_paths
@@ -26,13 +27,15 @@ def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id,perf,
         job.stage(start, end)
         with mapped_progress(comfy.utils, node_id, job.translate):
             value = fn(*args, **kwargs)
-        perf.stage(label, gpu=True)
+        if perf is not None:
+            perf.stage(label, gpu=True)
         return value
 
     data=torch.from_numpy(seq).float().div_(255)
     resized=comfy.utils.common_upscale(data.movedim(-1,1),target[0],target[1],'lanczos','disabled').movedim(1,-1)
     del data
-    perf.stage("resize")
+    if perf is not None:
+        perf.stage("resize")
     params = dict(vae=vae)
     encoder, decoder = 'VAEEncode', 'VAEDecode'
     if tiled_vae:
@@ -56,7 +59,8 @@ def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id,perf,
     for index, frame in enumerate(result.detach()):
         values = frame.to(device='cpu', dtype=torch.float32)
         pixels[index] = values.clamp(0, 1).mul_(np.iinfo(dtype).max).round_().numpy()
-    perf.stage("frame conversion", gpu=True)
+    if perf is not None:
+        perf.stage("frame conversion", gpu=True)
     return pixels
 
 def has_save_video(prompt, unique_id):
@@ -118,9 +122,11 @@ class SeedVideoParts:
              tiled_vae=True):
         if not 5 <= frames_per_part <= 129 or frames_per_part % 4 != 1:
             raise ValueError('Choose 5, 9, 13 or another multiple of four plus one up to 129.')
-        device = mm.get_torch_device()
-        cuda = torch.cuda if device.type == "cuda" and torch.cuda.is_available() else None
-        perf = Performance(cuda, device)
+        perf = None
+        if logging.getLogger(__name__).isEnabledFor(logging.DEBUG):
+            device = mm.get_torch_device()
+            cuda = torch.cuda if device.type == "cuda" and torch.cuda.is_available() else None
+            perf = Performance(cuda, device)
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
         settings=dict(scale=scale,tile=tile_size,name=job_name)
@@ -158,7 +164,8 @@ class SeedVideoParts:
         preview['text'] = [str(output)]
         video_result = InputImpl.VideoFromFile(str(output))
         job.mark(1000)
-        perf.report()
+        if perf is not None:
+            perf.report()
         return {'ui': preview, 'result': (video_result,)}
 
 class MagshawkVideoInput:

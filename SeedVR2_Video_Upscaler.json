@@ -230,6 +230,7 @@
         false,
         15,
         "5",
+        true,
         true
       ],
       "widgets_values_named": {
@@ -242,7 +243,8 @@
         "save_disk_space": false,
         "mp4_crf": 15,
         "temporal_overlap": "5",
-        "temporal_blend": true
+        "temporal_blend": true,
+        "tiled_vae": true
       }
     },
     {
