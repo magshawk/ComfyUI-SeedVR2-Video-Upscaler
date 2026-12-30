@@ -146,3 +146,28 @@ for changes in texture or visible seams. These are test cases, not speed claims.
   resident tensors. It excludes unused reserved memory and other processes.
   This branch resets the process-wide peak counters on that device for each
   computed batch, which may affect other profilers. Other backends show n/a.
+
+### VAE experiments
+
+Keep **tiled_vae** on for the original memory-saving behavior. The default
+**vae_temporal_size** is 16 frames with a fixed four-frame VAE overlap.
+This setting is independent of the overlap between video parts. Spatial
+**tile_size** now accepts up to 1024. Larger values may increase VRAM use.
+
+Switch **tiled_vae** off to request standard ComfyUI VAE encoding and decoding.
+This keeps video batching and blending enabled. Both VAE tile controls are
+ignored. ComfyUI may retry with tiling if it runs out of memory. If you see
+a "retrying with tiled VAE" warning, record the run as a fallback. If the job
+fails, turn tiling back on or reduce frames_per_part.
+
+| Run | frames_per_part | tiled_vae | tile_size | vae_temporal_size |
+| --- | ---: | --- | ---: | ---: |
+| F | 49 | on | 512 | 16 |
+| G | 33 | off | ignored | ignored |
+| H | 33 | on | 512 | 32 |
+| I | 33 | on | 512 | 64 |
+| J | 33 | on | 768 | 16 |
+
+Compare G through J against E. For G, try a single part first with a separate
+job name to check memory. Use a fresh name for the full clip. Review image
+detail, color and motion across batch boundaries before choosing a setting.
