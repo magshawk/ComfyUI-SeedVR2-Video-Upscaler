@@ -1,0 +1,22 @@
+name: Publish v1.1.2
+on:
+  push:
+    branches: ['release/publish-1.1.2']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'magshawk/ComfyUI-SeedVR2-Video-Upscaler'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the verified v1.1.2 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.1.2 --repo magshawk/ComfyUI-SeedVR2-Video-Upscaler --target 8bdb6906316e142cb5211e543c45da32468be016 --title "v1.1.2 – Comfy CLI validation fix" --notes-file - <<'NOTES'
+          Resolves the E702 warning during Comfy Registry validation by separating the interruption check and the source hash update. Video processing, workflow settings and existing job folders are unchanged from v1.1.1.
+
+          This release includes the v1.1.1 fix for anamorphic and rotated footage. No workflow update is required.
+
+          Verified with comfy-cli 1.33.0 and all four CPU test suites.
+          NOTES
