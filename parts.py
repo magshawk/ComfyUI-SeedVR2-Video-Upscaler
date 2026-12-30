@@ -6,8 +6,13 @@ import numpy as np
 def probe(path,count=False):
     args=['ffprobe','-v','error','-show_streams','-of','json']
     if count: args+=['-count_packets']
-    streams=json.loads(sp.check_output(args+[str(path)]))['streams']
-    return next(s for s in streams if s['codec_type']=='video'),any(s['codec_type']=='audio' for s in streams)
+    if not count:
+        args += ['-show_entries', 'format=duration']
+    info = json.loads(sp.check_output(args + [str(path)]))
+    streams = info['streams']
+    video = next(s for s in streams if s['codec_type'] == 'video')
+    video['container_duration'] = info.get('format', {}).get('duration')
+    return video, any(s['codec_type'] == 'audio' for s in streams)
 
 def verify_frame_total(source, done, expected, folder):
     """Container nb_frames can be stale, e.g. after concatenation."""
@@ -67,7 +72,25 @@ def encode(path, images, fps, crf=15):
     tmp.replace(path)
 
 
-def merge(folder,source,files,num,audio,fps,verify_decode=False):
+def finish_video(args, num, job, start, end, stop):
+    if job is None:
+        sp.run(args, check=True)
+        return
+    command = [args[0], '-progress', 'pipe:1', '-nostats', *args[1:]]
+    with sp.Popen(command, stdout=sp.PIPE, text=True) as proc:
+        try:
+            for line in proc.stdout:
+                if line.startswith('frame='):
+                    stop()
+                    job.mark(start + (end-start) * min(1, int(line[6:]) / num))
+            if proc.wait():
+                raise sp.CalledProcessError(proc.returncode, command)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+
+
+def merge(folder,source,files,num,audio,fps,verify_decode=False,job=None,stop=lambda:None):
     ext = files[0].suffix
     listing=folder/'parts.txt'
     listing.write_text(''.join(f"file '{f.name}'\n" for f in files))
@@ -90,13 +113,15 @@ def merge(folder,source,files,num,audio,fps,verify_decode=False):
                 '-show_entries','stream=codec_name','-of','csv=p=0',str(source)], text=True).strip()
             args += ['-c:a','copy'] if codec == 'aac' else ['-c:a','aac','-b:a','192k']
     args.append(str(tmp))
-    sp.run(args,check=True)
+    finish_video(args, num, job, 950, 980, stop)
+    if job:
+        job.mark(980, 'Verifying output')
     check(tmp,num)
     if audio and not probe(tmp)[1]: raise RuntimeError('The merged video is missing its audio track.')
     if verify_decode:
         # Decode the candidate to a null sink before replacing a good master.
-        sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', '-i', str(tmp),
-                '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], check=True)
+        finish_video(['ffmpeg', '-v', 'error', '-nostdin', '-xerror', '-i', str(tmp),
+                '-map', '0:v:0', '-map', '0:a:0?', '-f', 'null', '-'], num, job, 980, 990, stop)
     tmp.replace(folder / ('final' + ext))
 
 
@@ -210,7 +235,7 @@ def blend_overlap(previous, current, stop):
 
 
 def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False,
-        save_disk_space=False,mp4_crf=15,temporal_overlap=1,temporal_blend=True):
+        save_disk_space=False,mp4_crf=15,temporal_overlap=1,temporal_blend=True,job=None):
     overlap = effective_overlap(size, temporal_overlap)
     blend = overlap > 1 and temporal_blend
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
@@ -239,10 +264,13 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
         print(f"SeedVR2: normalizing timestamps to {float(fps):.6g} fps "
               f"(avg={meta.get('avg_frame_rate')}, base={meta.get('r_frame_rate')})", flush=True)
     key=hashlib.sha256(json.dumps(conf,sort_keys=True).encode())
+    file_bytes = max(1, source.stat().st_size)
     with source.open('rb') as f:
         while buf:=f.read(4194304):
             stop()
             key.update(buf)
+            if job:
+                job.mark(19 * f.tell() / file_bytes)
     folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
     folder.mkdir(parents=True,exist_ok=True)
     master_path = folder / ('final' + ext)
@@ -255,6 +283,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     # Resampling can duplicate or drop frames. Only the decoder knows the final count.
     count = str(meta.get('nb_frames', ''))
     total = int(count) if count.isdecimal() and not normalize else 0
+    if job:
+        job.plan(meta, fps, total, size, size - overlap, bool(limit))
     done=0
     files=[]
     previous=None
@@ -290,6 +320,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 index = len(files) + 1
                 part = folder / f'part_{index:06}{ext}'
                 exists = part.exists()
+                if job:
+                    job.begin(index, end - start, exists)
                 if exists:
                     check(part, end - start)
                 # On resume only the last complete window before a gap needs replay.
@@ -323,6 +355,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 del seq
                 files.append(part)
                 done += end - start
+                if job:
+                    job.finish_batch()
                 progress(done, total if done <= total else 0)
                 if limit and len(files) >= limit and (hold or (
                         not blend and n == want and (not total or done < total))):
@@ -333,12 +367,18 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 reader.terminate()
                 reader.stdout.close()
     stop()
+    if job:
+        job.mark(950, "Checking frame count")
     verify_frame_total(source, done, total, folder)
     stop()
     cleanup = delete_parts and not limit
-    merge(folder, source, files, done, audio, fps, verify_decode=cleanup)
+    if job:
+        job.mark(950, "Merging segments and audio")
+    merge(folder, source, files, done, audio, fps, verify_decode=cleanup, job=job, stop=stop)
     if cleanup:
         stop()
+        if job:
+            job.mark(990, "Cleaning up verified segments")
         remove_segments(folder, files, done, master_path)
     else:
         (folder / 'cleaned.json').unlink(missing_ok=True)

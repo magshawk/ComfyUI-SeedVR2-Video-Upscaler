@@ -7,6 +7,7 @@ import comfy.model_management as mm
 import nodes
 from comfy_api.latest import InputImpl, io, ui
 from .parts import run, preview_file
+from .job_progress import JobProgress, mapped_progress
 import numpy as np
 
 def call(name,**kwargs):
@@ -18,19 +19,24 @@ def call(name,**kwargs):
         val=getattr(cls(),cls.FUNCTION)(**kwargs)
     return getattr(val,'result',val)
 
-def upscale(seq,model,vae,target,tile,save_disk_space=False):
+def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id):
+    def stage(start, end, fn, *args, **kwargs):
+        job.stage(start, end)
+        with mapped_progress(comfy.utils, node_id, job.translate):
+            return fn(*args, **kwargs)
+
     data=torch.from_numpy(seq).float().div_(255)
     resized=comfy.utils.common_upscale(data.movedim(-1,1),target[0],target[1],'lanczos','disabled').movedim(1,-1)
     del data
     params=dict(vae=vae,tile_size=tile,overlap=tile//4,temporal_size=16,temporal_overlap=4)
-    pixels=call('SeedVR2Preprocess',resized_images=resized)[0]
-    latent=call('VAEEncodeTiled',pixels=pixels,**params)[0]
+    pixels=stage(0,0.05,call,'SeedVR2Preprocess',resized_images=resized)[0]
+    latent=stage(0.05,0.25,call,'VAEEncodeTiled',pixels=pixels,**params)[0]
     del pixels
-    pos,neg=call('SeedVR2Conditioning',model=model,vae_conditioning=latent)[:2]
-    samples=nodes.common_ksampler(model,959948902156062,1,1.0,'euler','simple',pos,neg,latent,denoise=1.0)[0]
+    pos,neg=stage(0.25,0.26,call,'SeedVR2Conditioning',model=model,vae_conditioning=latent)[:2]
+    samples=stage(0.26,0.70,nodes.common_ksampler,model,959948902156062,1,1.0,'euler','simple',pos,neg,latent,denoise=1.0)[0]
     del latent,pos,neg
-    decoded=call('VAEDecodeTiled',samples=samples,**params)[0]
-    result=call('SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
+    decoded=stage(0.70,0.92,call,'VAEDecodeTiled',samples=samples,**params)[0]
+    result=stage(0.92,0.96,call,'SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
     if tuple(result.shape[1:3]) != target[::-1]:
         raise ValueError(f'SeedVR2 returned {tuple(result.shape[1:3])} (H, W), expected {target[::-1]}.')
     # Quantize directly from the model. Process a frame at a time to avoid
@@ -104,18 +110,16 @@ class SeedVideoParts:
                 ref=prompt[str(inputs[key][0])]
                 settings[key]=ref['inputs']
         bar=comfy.utils.ProgressBar(1000)
-        def progress(done,total):
-            if total: bar.update_absolute(min(999,int(1000*done/total)),1000)
-            print(f'SeedVR2: {done}/{total or "?"}',flush=True)
+        job = JobProgress(bar.update_absolute)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
-                   lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space),
-                   mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
+                   lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space,job,unique_id),
+                   mm.throw_exception_if_processing_interrupted,limit=1 if test_one_part else 0,job=job,
                    delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf,
                    temporal_overlap=0 if temporal_overlap == 'auto' else int(temporal_overlap),
                    temporal_blend=temporal_blend)
         # Save Video publishes its own asset. Keep the file-backed VIDEO in both modes.
+        job.mark(990, "Preparing video output")
         display = None if has_save_video(prompt, unique_id) else preview_file(output)
-        bar.update_absolute(1000,1000)
         print(f'SeedVR2 complete: {output}',flush=True)
         relative = output.relative_to(Path(folder_paths.get_output_directory()) / 'SeedVR2')
         subfolder = (Path('SeedVR2') / relative.parent).as_posix()
@@ -124,7 +128,9 @@ class SeedVideoParts:
             saved = ui.SavedResult(display.name, subfolder, io.FolderType.output)
             preview = ui.PreviewVideo([saved]).as_dict()
         preview['text'] = [str(output)]
-        return {'ui': preview, 'result': (InputImpl.VideoFromFile(str(output)),)}
+        video_result = InputImpl.VideoFromFile(str(output))
+        job.mark(1000)
+        return {'ui': preview, 'result': (video_result,)}
 
 class MagshawkVideoInput:
     """Load a video without adding the input file to the job's UI outputs."""

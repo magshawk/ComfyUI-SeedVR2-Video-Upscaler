@@ -2,6 +2,19 @@
 
 Follow the [installation instructions](README.md#install), restart ComfyUI and import [the workflow](SeedVR2_Video_Upscaler.json).
 
+## Native progress (experimental)
+
+Watch **Current node** while the upscaler is running. ComfyUI calculates the workflow total separately. No new widgets or frontend extensions are required.
+
+- 0–2% reads and hashes the source.
+- 2–95% tracks completed frames and estimates the current batch's progress through preprocessing, VAE encoding, sampling, decoding and saving. A single-part test uses its own range.
+- 95–98% checks the frame count and merges segments with audio.
+- 98–100% verifies the result, optionally removes segments and prepares the VIDEO output. A connected Save Video node has its own progress.
+
+These ranges describe work stages, not wall-clock time. The server console shows completed batches, approximate throughput and an ETA for upscaling from the last eight newly processed batches. Reused segments and overlap reconstruction are excluded from timing. A tilde marks estimates. If the frame count is missing or inconsistent, the node estimates it from duration and frame rate when possible. Without a usable total, the console reports completed frames and the bar waits for the merge stage.
+
+The experimental Python integration temporarily routes ComfyUI progress callbacks during SeedVR2 operations. Other threads and explicitly different node IDs pass through unchanged. Test with a fresh job name and a clip spanning several batches. Run `python tests/check_progress.py` for CPU tests with simulated hooks and FFmpeg.
+
 ## Preview a segment
 
 Connect **Load Video (No Asset) by magshawk**, Load Diffusion Model and Load VAE directly to **SeedVR2 Video Upscaler by magshawk**. Select a clip, enable `test_one_part` and click **Run**. The server console shows progress and the output path. Look for the test result on Save Video when connected directly, or on the upscaler when used alone.
