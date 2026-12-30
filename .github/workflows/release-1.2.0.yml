@@ -1,0 +1,30 @@
+name: Publish v1.2.0
+on:
+  push:
+    branches: ['release/publish-1.2.0']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'magshawk/ComfyUI-SeedVR2-Video-Upscaler'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the verified v1.2.0 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.2.0 --repo magshawk/ComfyUI-SeedVR2-Video-Upscaler --target 3668a9b3987b247bc8f0b5fd020bc034e6d7f179 --title "v1.2.0 – Native progress and time estimates" --notes-file - <<'NOTES'
+          ## What's new
+
+          - Follow the entire upscaling job in ComfyUI's existing **Current node** bar, from source analysis through processing, merging and verification.
+          - Check the server console for completed batches, reused segments, processing speed and an estimated time remaining for upscaling. The estimate excludes reused batches and final export.
+          - When the source lacks a reliable frame count, the node estimates progress from duration and frame rate when available.
+
+          ## Updating
+
+          Restart ComfyUI after updating. Existing workflows, settings and saved segments remain compatible. No additional widgets or frontend extensions are required.
+
+          ComfyUI calculates workflow totals separately. See the [progress guide](https://github.com/magshawk/ComfyUI-SeedVR2-Video-Upscaler/blob/v1.2.0/GUIDE.md#native-progress).
+
+          All five CPU test suites and comfy-cli 1.33.0 validation passed.
+          NOTES
