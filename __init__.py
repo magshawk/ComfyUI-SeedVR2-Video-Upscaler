@@ -1,4 +1,5 @@
 from pathlib import Path
+import logging
 import os
 import torch
 import folder_paths
@@ -6,6 +7,7 @@ import comfy.utils
 import comfy.model_management as mm
 import nodes
 from comfy_api.latest import InputImpl, io, ui
+from .performance import Performance
 from .parts import run, preview_file
 from .job_progress import JobProgress, mapped_progress
 import numpy as np
@@ -19,24 +21,35 @@ def call(name,**kwargs):
         val=getattr(cls(),cls.FUNCTION)(**kwargs)
     return getattr(val,'result',val)
 
-def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id):
-    def stage(start, end, fn, *args, **kwargs):
+def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id,perf,
+            tiled_vae=True):
+    def stage(label, start, end, fn, *args, **kwargs):
         job.stage(start, end)
         with mapped_progress(comfy.utils, node_id, job.translate):
-            return fn(*args, **kwargs)
+            value = fn(*args, **kwargs)
+        if perf is not None:
+            perf.stage(label, gpu=True)
+        return value
 
     data=torch.from_numpy(seq).float().div_(255)
     resized=comfy.utils.common_upscale(data.movedim(-1,1),target[0],target[1],'lanczos','disabled').movedim(1,-1)
     del data
-    params=dict(vae=vae,tile_size=tile,overlap=tile//4,temporal_size=16,temporal_overlap=4)
-    pixels=stage(0,0.05,call,'SeedVR2Preprocess',resized_images=resized)[0]
-    latent=stage(0.05,0.25,call,'VAEEncodeTiled',pixels=pixels,**params)[0]
+    if perf is not None:
+        perf.stage("resize")
+    params = dict(vae=vae)
+    encoder, decoder = 'VAEEncode', 'VAEDecode'
+    if tiled_vae:
+        encoder, decoder = 'VAEEncodeTiled', 'VAEDecodeTiled'
+        params.update(tile_size=tile, overlap=tile//4,
+                      temporal_size=16, temporal_overlap=4)
+    pixels=stage("preprocess", 0,0.05,call,'SeedVR2Preprocess',resized_images=resized)[0]
+    latent=stage("VAE encode", 0.05,0.25,call,encoder,pixels=pixels,**params)[0]
     del pixels
-    pos,neg=stage(0.25,0.26,call,'SeedVR2Conditioning',model=model,vae_conditioning=latent)[:2]
-    samples=stage(0.26,0.70,nodes.common_ksampler,model,959948902156062,1,1.0,'euler','simple',pos,neg,latent,denoise=1.0)[0]
+    pos,neg=stage("conditioning", 0.25,0.26,call,'SeedVR2Conditioning',model=model,vae_conditioning=latent)[:2]
+    samples=stage("sampling", 0.26,0.70,nodes.common_ksampler,model,959948902156062,1,1.0,'euler','simple',pos,neg,latent,denoise=1.0)[0]
     del latent,pos,neg
-    decoded=stage(0.70,0.92,call,'VAEDecodeTiled',samples=samples,**params)[0]
-    result=stage(0.92,0.96,call,'SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
+    decoded=stage("VAE decode", 0.70,0.92,call,decoder,samples=samples,**params)[0]
+    result=stage("postprocess", 0.92,0.96,call,'SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
     if tuple(result.shape[1:3]) != target[::-1]:
         raise ValueError(f'SeedVR2 returned {tuple(result.shape[1:3])} (H, W), expected {target[::-1]}.')
     # Quantize directly from the model. Process a frame at a time to avoid
@@ -46,6 +59,8 @@ def upscale(seq,model,vae,target,tile,save_disk_space,job,node_id):
     for index, frame in enumerate(result.detach()):
         values = frame.to(device='cpu', dtype=torch.float32)
         pixels[index] = values.clamp(0, 1).mul_(np.iinfo(dtype).max).round_().numpy()
+    if perf is not None:
+        perf.stage("frame conversion", gpu=True)
     return pixels
 
 def has_save_video(prompt, unique_id):
@@ -75,8 +90,10 @@ class SeedVideoParts:
     def INPUT_TYPES(cls):
         return {'required':{'video':('VIDEO',),'model':('MODEL',),'vae':('VAE',),
           'scale':('FLOAT',{'default':2.0,'min':1.0,'max':4.0,'step':0.05}),
-          'frames_per_part':('INT',{'default':9,'min':5,'max':65,'step':4}),
-          'tile_size':('INT',{'default':256,'min':128,'max':512,'step':64}),
+          'frames_per_part':('INT',{'default':9,'min':5,'max':129,'step':4,
+              'tooltip':'Larger batches need more memory and take longer to resume after interruption. Test a single part first.'}),
+          'tile_size':('INT',{'default':256,'min':128,'max':1024,'step':64,
+              'tooltip':'Spatial VAE tile size. Larger tiles may need more VRAM. Ignored when tiled_vae is off.'}),
           'test_one_part':('BOOLEAN',{'default':False}),
           'job_name':('STRING',{'default':'v1'})},
           'optional':{'delete_parts_after_merge':('BOOLEAN',{'default':False,
@@ -88,7 +105,9 @@ class SeedVideoParts:
              'temporal_overlap':(['1','5','9','auto'],{'default':'1',
                  'tooltip':'1 keeps the original behavior. Auto uses 1, 5 or 9 frames based on batch size. Smaller batches cap the overlap.'}),
              'temporal_blend':('BOOLEAN',{'default':True,
-                 'tooltip':'Crossfade matching frames on the CPU when overlap exceeds 1. Disable for context only.'})},
+                 'tooltip':'Crossfade matching frames on the CPU when overlap exceeds 1. Disable for context only.'}),
+             'tiled_vae':('BOOLEAN',{'default':True,
+                 'tooltip':'Off uses standard ComfyUI VAE encoding and decoding. This may require much more VRAM. ComfyUI may retry with tiling on low memory.'})},
           'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID'}}
     RETURN_TYPES=('VIDEO',)
     RETURN_NAMES=('video',)
@@ -99,11 +118,25 @@ class SeedVideoParts:
     def IS_CHANGED(cls,**kwargs): return float('nan')
 
     def save(self,video,model,vae,scale,frames_per_part,tile_size,test_one_part,job_name,prompt=None,unique_id=None,delete_parts_after_merge=False,
-             save_disk_space=False,mp4_crf=15,temporal_overlap='1',temporal_blend=True):
-        if frames_per_part%4!=1: raise ValueError('Choose a batch size of 5, 9, 13, 17, or another multiple of four plus one.')
+             save_disk_space=False,mp4_crf=15,temporal_overlap='1',temporal_blend=True,
+             tiled_vae=True):
+        if not 5 <= frames_per_part <= 129 or frames_per_part % 4 != 1:
+            raise ValueError('Choose 5, 9, 13 or another multiple of four plus one up to 129.')
+        perf = None
+        if logging.getLogger(__name__).isEnabledFor(logging.DEBUG):
+            device = mm.get_torch_device()
+            cuda = torch.cuda if device.type == "cuda" and torch.cuda.is_available() else None
+            perf = Performance(cuda, device)
         path=video.get_stream_source()
         if not isinstance(path,(str,os.PathLike)): raise ValueError('Connect Load Video directly to this node.')
         settings=dict(scale=scale,tile=tile_size,name=job_name)
+        # Keep the original cache keys for tiled jobs.
+        if tiled_vae:
+            print(f'SeedVR2 | VAE tiled | tile={tile_size}', flush=True)
+        else:
+            del settings['tile']
+            settings['tiled_vae'] = False
+            print('SeedVR2 | VAE standard | watch for ComfyUI tiled retry warnings', flush=True)
         if prompt and str(unique_id) in prompt:
             inputs=prompt[str(unique_id)]['inputs']
             for key in ('model','vae'):
@@ -112,8 +145,9 @@ class SeedVideoParts:
         bar=comfy.utils.ProgressBar(1000)
         job = JobProgress(bar.update_absolute)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
-                   lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space,job,unique_id),
-                   mm.throw_exception_if_processing_interrupted,limit=1 if test_one_part else 0,job=job,
+                   lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space,job,unique_id,perf,
+                                             tiled_vae),
+                   mm.throw_exception_if_processing_interrupted,limit=1 if test_one_part else 0,job=job,perf=perf,
                    delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf,
                    temporal_overlap=0 if temporal_overlap == 'auto' else int(temporal_overlap),
                    temporal_blend=temporal_blend)
@@ -130,6 +164,8 @@ class SeedVideoParts:
         preview['text'] = [str(output)]
         video_result = InputImpl.VideoFromFile(str(output))
         job.mark(1000)
+        if perf is not None:
+            perf.report()
         return {'ui': preview, 'result': (video_result,)}
 
 class MagshawkVideoInput:

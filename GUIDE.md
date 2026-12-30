@@ -58,7 +58,7 @@ The model sees some of the same source frames in consecutive windows. With blend
 | 5 | 1 | 1 |
 | 9 or 13 | 5 | 5 |
 | 17 to 29 | 5 | 9 |
-| 33 to 65 | 9 | 9 |
+| 33 to 129 | 9 | 9 |
 
 **1** selects the original single-frame context. **auto** adapts to batch size only. Larger requests are capped to the maximum in the table. The console prints the actual overlap, blending state and stride (new frames per full window). With 17 frames and overlap 5, each subsequent full window advances 12 frames. With overlap 9 it advances 8. Smaller strides require more model calls.
 
@@ -104,13 +104,70 @@ Change `job_name` after replacing model weights under the same filename or to st
 If only the merge failed, rerun the job first. You can also run the following command from the job folder once all segments and `parts.txt` are present. Replace the source path with your original video. For FFV1 segments use MKV with PCM audio.
 
 ```bash
-ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a pcm_f32le manual.mkv
+ffmpeg -n -f concat -safe 1 -protocol_whitelist file -i parts.txt -protocol_whitelist file -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a pcm_f32le manual.mkv
 ```
 
 For H.264 segments use MP4.
 
 ```bash
-ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4
+ffmpeg -n -f concat -safe 1 -protocol_whitelist file -i parts.txt -protocol_whitelist file -i "/path/to/original.mp4" -map 0:v:0 -map '1:a:0?' -c:v copy -c:a aac -b:a 192k manual.mp4
 ```
 
 The node pads odd output dimensions by one pixel for H.264 encoding. See [format limits](README.md#limits) before processing a long clip. If a job fails, keep the traceback from the ComfyUI console for troubleshooting.
+
+## Benchmarking
+
+Start ComfyUI with `--verbose DEBUG` to print per-stage timing and peak allocated
+memory. Normal logging keeps progress and ETA without extra profiling or GPU
+synchronization. Debug logging can also increase output from other nodes.
+
+
+Run the same short clip (about 5 seconds at 30 fps) with **test_one_part off**.
+Use a new **job_name** for every run, including repeats. Keep the model,
+scale, output settings and source fixed. Set **temporal_overlap** explicitly
+to **5**, with blending on. Auto can change the overlap as batch size changes.
+
+| Run | frames_per_part | tile_size |
+| --- | ---: | ---: |
+| A | 25 | 256 |
+| B | 25 | 384 |
+| C | 33 | 384 |
+| D | 49 | 384 |
+| E | 33 | 512 |
+
+Warm up once before comparing runs. Stop increasing memory demand if you run
+out of VRAM. Compare the final **Performance** blocks and inspect the output
+for changes in texture or visible seams. These are test cases, not speed claims.
+
+- **Node** time includes setup, any cache checks, merging and preview preparation.
+  A downstream Save Video node runs separately.
+- **New batches** counts output frames once, excluding padding, cached parts
+  and overlap replays. FPS is total new output frames divided by the time
+  spent on new batches. A fully cached run has no new-batch FPS.
+- Stage timings measure elapsed seconds. Read time includes waiting for FFmpeg
+  and preparing input. FFmpeg may decode ahead. Sampling includes model loading.
+- On CUDA, synchronization at stage boundaries can add overhead. Peak allocated
+  memory is the PyTorch allocator peak on ComfyUI's selected device, including
+  resident tensors. It excludes unused reserved memory and other processes.
+  Debug profiling resets the process-wide peak counters on that device for each
+  computed batch, which may affect other profilers. Other backends show n/a.
+
+### Larger batches and higher resolutions
+
+Keep **tiled_vae** on for low-memory operation. Turning it off requests standard
+ComfyUI VAE encoding and decoding. The node still batches and blends video.
+ComfyUI may retry with tiling on low memory. Record any "retrying with tiled VAE"
+warnings. If a job fails, enable tiling or reduce frames per part.
+
+For comparison with [the measured runs](README.md#benchmarks), keep the
+same 144-frame source, 1.20× scale, overlap 5, blending on and MP4 CRF 15.
+Disable tiled VAE. Increase frames per part gradually from G3 (65) to L (81)
+and M (97). Use a fresh job name each time. Each of L and M has one full
+batch and one shorter batch. Compare first-batch output fps as well as total
+time. For sustained throughput use a longer clip with several full batches.
+
+For a higher-resolution check, try the same source at 2× (1920 × 1440).
+Start with 9 frames per part, 256-pixel tiles and **test_one_part** on.
+Check memory and image quality before trying larger batches or disabling tiling.
+For a complete run use a new job name and turn **test_one_part** off.
+Inspect motion and texture across joins and check audio sync.
