@@ -46,7 +46,7 @@ def exercise(root, count, size, overlap, blend=True, compact=False, resume=False
     calls = []
     first_offset = 0
 
-    def scale(batch):
+    def scale(batch, target):
         assert len(batch) <= size and len(batch) % 4 == 1
         offset = first_offset + len(calls) * step
         calls.append(offset)

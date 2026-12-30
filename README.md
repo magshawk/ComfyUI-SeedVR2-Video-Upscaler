@@ -8,7 +8,7 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 ![Load Video (No Asset), the 3B INT8 model and VAE connected to the SeedVR2 upscaler and Save Video](docs/workflow.png)
 
-*The v1.1.0 example uses 2× scaling, 9 frames per batch and a 5-frame overlap with blending enabled.*
+*The v1.1.1 example uses 2× scaling, 9 frames per batch and a 5-frame overlap with blending enabled.*
 
 ## How it saves memory
 
@@ -65,7 +65,7 @@ Leave **save_disk_space** off for editing or ProRes delivery. FFV1 preserves the
 
 | Control | Default | What to change |
 | --- | --- | --- |
-| `scale` | 2.00 | Multiplies width and height. Try 1.50 or 1.25 if a frame is too large. |
+| `scale` | 2.00 | Scales both axes after accounting for pixel shape. Try 1.50 or 1.25 if a frame is too large. |
 | `frames_per_part` | 9 | Try 5 first if you run out of VRAM. Larger batches can improve consistency. Valid sizes are 5, 9, 13 and so on up to 65. |
 | `tile_size` | 256 | Try 128 if the VAE runs out of memory. Smaller tiles can leave seams. |
 | `test_one_part` | Off | Enable to check the first batch before a full run. |
@@ -96,7 +96,7 @@ To resume, run again with the same file, filename, models and settings. The node
 
 ## Limits
 
-- Use SDR footage with square pixels and aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
+- Use SDR footage with aligned audio and video start times. Output has a constant frame rate. [Frame timing](GUIDE.md#frame-timing) explains how the node handles conflicting metadata.
 - Lossless refers to intermediate storage. The source is decoded to 8-bit RGB for model input, and the model output is clipped to [0, 1] and quantized to 16-bit RGB in FFV1 mode. The final export may reduce precision or use lossy compression. Subtitles and extra tracks are omitted.
 - Overlapping batches may still show changes in detail or brightness. Blending may soften fine detail.
 - This project is experimental. Automated tests exercise the FFmpeg pipeline with a stand-in scaler. GPU memory requirements vary with hardware, model and resolution.
@@ -109,10 +109,16 @@ To test the media pipeline without a GPU, run `python tests/check_parts.py` with
 
 Run `python tests/check_assets.py` to check preview routing with simulated ComfyUI nodes.
 
+## Changes in 1.1.1
+
+- Non-square pixels are corrected automatically in the existing resize step. For example, a 960 × 540 video with a 3:4 pixel aspect ratio now produces a 1920 × 1440 image at 2×, preserving its 4:3 display shape.
+- Corrected jobs start in a separate folder. Square-pixel jobs keep their original cache. See [pixel aspect ratio](GUIDE.md#pixel-aspect-ratio) for memory use and rotation.
+- Run `python tests/check_aspect.py` to check sample geometry, rotation, audio and recovery without a GPU.
+
 ## Changes in 1.1.0
 
 - Added adjustable temporal overlap, automatic sizing and optional blending for FFV1 and MP4.
-- Existing jobs retain their original cache when overlap is 1. Select 1 to resume an older job from the new example.
+- Square-pixel jobs retain their original cache when overlap is 1. Select 1 to resume an older job from the new example.
 - Run `python tests/check_overlap.py` for CPU-only transition and recovery tests.
 
 ## Changes in 1.0.1

@@ -18,10 +18,9 @@ def call(name,**kwargs):
         val=getattr(cls(),cls.FUNCTION)(**kwargs)
     return getattr(val,'result',val)
 
-def upscale(seq,model,vae,scale,tile,save_disk_space=False):
+def upscale(seq,model,vae,target,tile,save_disk_space=False):
     data=torch.from_numpy(seq).float().div_(255)
-    h,w=data.shape[1:3]
-    resized=comfy.utils.common_upscale(data.movedim(-1,1),round(w*scale),round(h*scale),'lanczos','disabled').movedim(1,-1)
+    resized=comfy.utils.common_upscale(data.movedim(-1,1),target[0],target[1],'lanczos','disabled').movedim(1,-1)
     del data
     params=dict(vae=vae,tile_size=tile,overlap=tile//4,temporal_size=16,temporal_overlap=4)
     pixels=call('SeedVR2Preprocess',resized_images=resized)[0]
@@ -32,6 +31,8 @@ def upscale(seq,model,vae,scale,tile,save_disk_space=False):
     del latent,pos,neg
     decoded=call('VAEDecodeTiled',samples=samples,**params)[0]
     result=call('SeedVR2PostProcessing',images=decoded,original_resized_images=resized,color_correction_method='none')[0]
+    if tuple(result.shape[1:3]) != target[::-1]:
+        raise ValueError(f'SeedVR2 returned {tuple(result.shape[1:3])} (H, W), expected {target[::-1]}.')
     # Quantize directly from the model. Process a frame at a time to avoid
     # allocating another full float32 batch. Never scale half precision by 65535.
     dtype = np.uint8 if save_disk_space else np.uint16
@@ -107,7 +108,7 @@ class SeedVideoParts:
             if total: bar.update_absolute(min(999,int(1000*done/total)),1000)
             print(f'SeedVR2: {done}/{total or "?"}',flush=True)
         output=run(path,Path(folder_paths.get_output_directory())/'SeedVR2',settings,frames_per_part,
-                   lambda seq:upscale(seq,model,vae,scale,tile_size,save_disk_space),
+                   lambda seq,target:upscale(seq,model,vae,target,tile_size,save_disk_space),
                    mm.throw_exception_if_processing_interrupted,progress,1 if test_one_part else 0,
                    delete_parts=delete_parts_after_merge,save_disk_space=save_disk_space,mp4_crf=mp4_crf,
                    temporal_overlap=0 if temporal_overlap == 'auto' else int(temporal_overlap),

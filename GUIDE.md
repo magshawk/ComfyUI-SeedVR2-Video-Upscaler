@@ -57,6 +57,23 @@ The job folder depends on the effective settings. Blending reprocesses the last 
 
 The node uses SeedVR2 preprocessing and conditioning, a tiled VAE, one Euler step with the simple scheduler, CFG 1, a fixed seed and no color correction. ComfyUI may keep weights and allocated GPU memory between batches.
 
+## Pixel aspect ratio
+
+The node reads the sample aspect ratio (SAR) from the first video stream. A missing, invalid or zero ratio is treated as 1:1. When FFmpeg rotates a video by 90 or 270 degrees, the node exchanges width and height and inverts SAR.
+
+For narrow pixels the node expands height. For wide pixels it expands width. It combines this correction and the selected scale in one Lanczos resize before SeedVR2. No additional video file is written. The resize interpolates pixels and is not mathematically lossless. Even at 1× the stored dimensions can change to preserve the intended display shape.
+
+| Stored size | SAR | Output at 2× |
+| --- | --- | --- |
+| 320 × 240 | 1:1 | 640 × 480 |
+| 960 × 540 | 3:4 | 1920 × 1440 |
+| 720 × 576 | 16:15 | 1536 × 1152 |
+| 720 × 576 | 64:45 | 2048 × 1152 |
+
+These examples assume no rotation. Dimensions are rounded to whole pixels. H.264 may add one row or column for even dimensions. Larger corrected frames can require more VRAM, RAM and disk space. Lower `frames_per_part` or `scale` if needed.
+
+The console prints the corrected dimensions for non-square pixels. Old segments with uncorrected geometry stay in their original folders. Reopen the source and rerun to generate corrected segments. If the file lacks reliable SAR metadata, the node cannot infer the intended shape from its content.
+
 ## Frame timing
 
 The output uses a constant frame rate. If the reported base and average rates differ by more than 0.1%, or only one is usable, FFmpeg converts timestamps while decoding. The node prefers the average rate and falls back to the base rate. This can repeat or drop frames to preserve playback timing. No intermediate video is required.

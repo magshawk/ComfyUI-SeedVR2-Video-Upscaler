@@ -42,9 +42,9 @@ def encode(path, images, fps, crf=15):
     args = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', pixel_format,
             '-s', f'{w}x{h}', '-framerate', str(fps), '-i', 'pipe:0', '-threads', '3']
     if lossless:
-        args += ['-c:v', 'ffv1', '-level', '3', '-slicecrc', '1', '-pix_fmt', pixel_format]
+        args += ['-vf', 'setsar=1', '-c:v', 'ffv1', '-level', '3', '-slicecrc', '1', '-pix_fmt', pixel_format]
     else:
-        args += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264',
+        args += ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1', '-c:v', 'libx264',
                  '-pix_fmt', 'yuv420p', '-preset', 'fast', '-crf', str(crf),
                  '-bf', '0', '-video_track_timescale', str(fps.numerator * 100)]
     with sp.Popen(args + [str(tmp)], stdin=sp.PIPE) as proc:
@@ -134,6 +134,34 @@ def remove_segments(folder, files, frames, master):
             print(f'SeedVR2: could not delete {path}: {error}', flush=True)
 
 
+def video_geometry(meta, scale):
+    """Return the raw FFmpeg dimensions, oriented SAR and square-pixel target."""
+    w, h = meta['width'], meta['height']
+    try:
+        sar = Fraction(str(meta.get('sample_aspect_ratio')).replace(':', '/'))
+        if sar <= 0:
+            sar = Fraction(1)
+    except (ValueError, ZeroDivisionError):
+        sar = Fraction(1)
+
+    # FFmpeg applies display rotation while decoding. A quarter turn also
+    # exchanges the physical width and height of each pixel.
+    for side in meta.get('side_data_list', []):
+        if abs(side.get('rotation', 0)) % 180 == 90:
+            w, h = h, w
+            sar = 1 / sar
+            break
+
+    if sar == 1:
+        # Keep the original rounding and job IDs for square-pixel footage.
+        target = round(w * scale), round(h * scale)
+    else:
+        factor = Fraction(str(scale))
+        target = (round(w * factor * max(1, sar)),
+                  round(h * factor * max(1, 1 / sar)))
+    return (w, h), sar, target
+
+
 def output_rate(meta):
     """Use the average playback rate. A different base rate alone cannot prove VFR."""
     def read_rate(key):
@@ -192,10 +220,11 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     if meta.get('color_transfer') in ('smpte2084','arib-std-b67'):
         raise ValueError('Convert HDR footage to SDR before upscaling.')
     fps, normalize = output_rate(meta)
-    w,h=meta['width'],meta['height']
-    for side in meta.get('side_data_list',[]):
-        if abs(side.get('rotation',0))%180==90: w,h=h,w
+    (w, h), sar, target = video_geometry(meta, settings.get('scale', 1))
     conf=dict(version=1,file=source.name,frames=size,settings=settings,fps=str(fps))
+    if sar != 1:
+        conf['square_pixels'] = dict(version=1, sar=str(sar), target=target)
+        print(f'SeedVR2: {w}x{h}, SAR {sar} -> {target[0]}x{target[1]} square pixels', flush=True)
     if overlap > 1:
         conf.update(temporal_overlap=overlap, temporal_blend=bool(blend))
     print(f'SeedVR2: overlap={overlap}, blend={blend}, stride={size-overlap}', flush=True)
@@ -273,7 +302,7 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                         seq = np.concatenate([seq, np.repeat(seq[-1:], pad, axis=0)])
                     action = 'rebuilding overlap' if exists else f'{n} new frames'
                     print(f'{part.name} • {action}', flush=True)
-                    out = process(seq)
+                    out = process(seq, target)
                     if len(out) != len(seq):
                         raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
                     stop()
@@ -326,7 +355,7 @@ def preview_file(master):
     try:
         sp.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', '-i', str(master),
                 '-map', '0:v:0', '-map', '0:a:0?', '-vf',
-                "scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "scale=w='min(960,iw)':h='min(540,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
                 '-c:v', 'libx264', '-threads', '3', '-preset', 'veryfast', '-crf', '24',
                 '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
                 str(tmp)], check=True)

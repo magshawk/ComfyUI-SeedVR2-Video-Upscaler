@@ -12,7 +12,7 @@ with TemporaryDirectory() as tmp:
      src=Path(tmp)/Path(f'test{n}.mp4')
      sp.run(['ffmpeg','-v','error','-y','-f','lavfi','-i',f'testsrc2=size=96x64:rate={rate}']+(['-f','lavfi','-i','sine=duration=1'] if sound else [])+['-frames:v',str(n),str(src)],check=True)
      seen=[]
-     def fn(x):
+     def fn(x, target):
         seen.append(len(x))
         return x.repeat(2,1).repeat(2,2)
      args=[src,Path(tmp)/'jobs',{},9,fn]
@@ -112,7 +112,7 @@ with TemporaryDirectory() as tmp:
             'testsrc2=size=96x64:rate=24000/1001:duration=1', '-f', 'lavfi', '-i',
             'sine=duration=1', '-c:v', 'libx264', '-c:a', 'aac', str(src)], check=True)
     frames = []
-    def pattern(batch):
+    def pattern(batch, target):
         # The first four low bits would disappear in an 8-bit pipeline.
         result = np.random.default_rng(7).integers(0, 65536, batch.shape, dtype=np.uint16)
         frames.extend(result[1 if frames else 0:])
