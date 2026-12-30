@@ -114,3 +114,35 @@ ffmpeg -n -f concat -safe 1 -i parts.txt -i "/path/to/original.mp4" -map 0:v:0 -
 ```
 
 The node pads odd output dimensions by one pixel for H.264 encoding. See [format limits](README.md#limits) before processing a long clip. If a job fails, keep the traceback from the ComfyUI console for troubleshooting.
+
+## Benchmarking this development branch
+
+Run the same short clip (about 5 seconds at 30 fps) with **test_one_part off**.
+Use a new **job_name** for every run, including repeats. Keep the model,
+scale, output settings and source fixed. Set **temporal_overlap** explicitly
+to **5**, with blending on. Auto can change the overlap as batch size changes.
+
+| Run | frames_per_part | tile_size |
+| --- | ---: | ---: |
+| A | 25 | 256 |
+| B | 25 | 384 |
+| C | 33 | 384 |
+| D | 49 | 384 |
+| E | 33 | 512 |
+
+Warm up once before comparing runs. Stop increasing memory demand if you run
+out of VRAM. Compare the final **Performance** blocks and inspect the output
+for changes in texture or visible seams. These are test cases, not speed claims.
+
+- **Node** time includes setup, any cache checks, merging and preview preparation.
+  A downstream Save Video node runs separately.
+- **New batches** counts output frames once, excluding padding, cached parts
+  and overlap replays. FPS is total new output frames divided by the time
+  spent on new batches. A fully cached run has no new-batch FPS.
+- Stage timings measure elapsed seconds. Read time includes waiting for FFmpeg
+  and preparing input. FFmpeg may decode ahead. Sampling includes model loading.
+- On CUDA, synchronization at stage boundaries can add overhead. Peak allocated
+  memory is the PyTorch allocator peak on ComfyUI's selected device, including
+  resident tensors. It excludes unused reserved memory and other processes.
+  This branch resets the process-wide peak counters on that device for each
+  computed batch, which may affect other profilers. Other backends show n/a.

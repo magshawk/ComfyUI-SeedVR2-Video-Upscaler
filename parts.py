@@ -235,7 +235,7 @@ def blend_overlap(previous, current, stop):
 
 
 def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:None,limit=0,delete_parts=False,
-        save_disk_space=False,mp4_crf=15,temporal_overlap=1,temporal_blend=True,job=None):
+        save_disk_space=False,mp4_crf=15,temporal_overlap=1,temporal_blend=True,job=None,perf=None):
     overlap = effective_overlap(size, temporal_overlap)
     blend = overlap > 1 and temporal_blend
     if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
@@ -303,6 +303,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 stop()
                 skip = 0 if previous is None else overlap
                 want = size - skip
+                if perf:
+                    read_started = perf.clock()
                 raw = reader.stdout.read(frame_bytes * want)
                 if not raw:
                     break
@@ -323,6 +325,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                 if job:
                     job.begin(index, end - start, exists)
                 if exists:
+                    if perf:
+                        perf.reused += 1
                     check(part, end - start)
                 # On resume only the last complete window before a gap needs replay.
                 # Its outgoing tail is independent of its incoming blend, even when
@@ -335,6 +339,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                         seq = np.concatenate([seq, np.repeat(seq[-1:], pad, axis=0)])
                     action = 'rebuilding overlap' if exists else f'{n} new frames'
                     print(f'{part.name} • {action}', flush=True)
+                    if perf:
+                        perf.begin(read_started)
                     out = process(seq, target)
                     if len(out) != len(seq):
                         raise ValueError(f'SeedVR2 returned {len(out)} frames. Expected {len(seq)}.')
@@ -344,10 +350,16 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
                             if tail is None:
                                 raise RuntimeError('Missing overlap context. Retry with the same settings.')
                             blend_overlap(tail, out, stop)
+                        if perf:
+                            perf.stage('blend+checks')
                         encode(part, out[start:end], fps, mp4_crf)
+                        if perf:
+                            perf.stage('video encode')
                     tail = None
                     if need_tail:
                         tail = out[end:end+hold].copy()
+                    if perf:
+                        perf.finish(index, end - start, exists)
                     del out
                 else:
                     tail = None
@@ -374,7 +386,11 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     cleanup = delete_parts and not limit
     if job:
         job.mark(950, "Merging segments and audio")
+    if perf:
+        merge_start = perf.clock()
     merge(folder, source, files, done, audio, fps, verify_decode=cleanup, job=job, stop=stop)
+    if perf:
+        perf.merge_seconds = perf.clock() - merge_start
     if cleanup:
         stop()
         if job:
