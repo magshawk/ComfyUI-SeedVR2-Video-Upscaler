@@ -1,0 +1,28 @@
+name: Publish v1.1.1
+on:
+  push:
+    branches: ['release/publish-1.1.1']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'magshawk/ComfyUI-SeedVR2-Video-Upscaler'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the verified v1.1.1 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.1.1 --repo magshawk/ComfyUI-SeedVR2-Video-Upscaler --target fd2cbd15f4764faf87c7d4c7dd86b6e910da0480 --title "v1.1.1 – Preserve video aspect ratio" --notes-file - <<'NOTES'
+          ## What's changed
+          
+          - Preserve the intended display shape of videos with non-square pixels, including rotated footage. A 960 × 540 source with 3:4 pixels now outputs 1920 × 1440 at 2×.
+          - Apply the correction in the existing Lanczos resize without an extra intermediate file. Corrected clips can require more memory and disk space.
+          - Keep old stretched segments separate while retaining compatible square-pixel jobs.
+          
+          ## Also included since v1.0.1
+          
+          - Optional temporal overlap and blending to smooth texture changes between batches.
+          
+          No workflow changes are required for the aspect ratio fix. Run the original source again to create a corrected video.
+          NOTES
