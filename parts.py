@@ -241,7 +241,8 @@ def run(source,root,settings,size,process,stop=lambda:None,progress=lambda a,b:N
     key=hashlib.sha256(json.dumps(conf,sort_keys=True).encode())
     with source.open('rb') as f:
         while buf:=f.read(4194304):
-            stop();key.update(buf)
+            stop()
+            key.update(buf)
     folder=Path(root)/(re.sub('[^a-zA-Z0-9_-]','_',source.stem)[:52]+'_'+key.hexdigest()[:16])
     folder.mkdir(parents=True,exist_ok=True)
     master_path = folder / ('final' + ext)
