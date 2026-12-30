@@ -2,7 +2,7 @@
 
 Follow the [installation instructions](README.md#install), restart ComfyUI and import [the workflow](SeedVR2_Video_Upscaler.json).
 
-## Native progress (experimental)
+## Native progress
 
 Watch **Current node** while the upscaler is running. ComfyUI calculates the workflow total separately. No new widgets or frontend extensions are required.
 
@@ -13,7 +13,7 @@ Watch **Current node** while the upscaler is running. ComfyUI calculates the wor
 
 These ranges describe work stages, not wall-clock time. The server console shows completed batches, approximate throughput and an ETA for upscaling from the last eight newly processed batches. Reused segments and overlap reconstruction are excluded from timing. A tilde marks estimates. If the frame count is missing or inconsistent, the node estimates it from duration and frame rate when possible. Without a usable total, the console reports completed frames and the bar waits for the merge stage.
 
-The experimental Python integration temporarily routes ComfyUI progress callbacks during SeedVR2 operations. Other threads and explicitly different node IDs pass through unchanged. Test with a fresh job name and a clip spanning several batches. Run `python tests/check_progress.py` for CPU tests with simulated hooks and FFmpeg.
+The Python integration temporarily routes ComfyUI progress callbacks during SeedVR2 operations. Other threads and explicitly different node IDs pass through unchanged. Test with a fresh job name and a clip spanning several batches. Run `python tests/check_progress.py` for CPU tests with simulated hooks and FFmpeg.
 
 ## Preview a segment
 

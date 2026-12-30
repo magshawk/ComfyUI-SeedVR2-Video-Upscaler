@@ -8,7 +8,7 @@ Upscale videos on GPUs with limited VRAM. The node decodes a few frames at a tim
 
 ![Load Video (No Asset), the 3B INT8 model and VAE connected to the SeedVR2 upscaler and Save Video](docs/workflow.png)
 
-*The v1.1.1 example uses 2× scaling, 9 frames per batch and a 5-frame overlap with blending enabled.*
+*The example workflow uses 2× scaling, 9 frames per batch and a 5-frame overlap with blending enabled.*
 
 ## How it saves memory
 
@@ -108,6 +108,16 @@ From the cloned repository directory, run `git pull --ff-only` and restart Comfy
 To test the media pipeline without a GPU, run `python tests/check_parts.py` with NumPy and FFmpeg available.
 
 Run `python tests/check_assets.py` to check preview routing with simulated ComfyUI nodes.
+
+## Changes in 1.2.0
+
+- Follow **Current node** for progress across all batches, merging and verification. The workflow total tracks nodes separately.
+- The server console reports completed batches, reused segments, processing speed and an estimated time remaining for upscaling. See [native progress](GUIDE.md#native-progress) for details.
+- Existing workflows and saved segments remain compatible. No extra widgets or setup are required.
+
+## Changes in 1.1.2
+
+- Resolved a Comfy CLI validation warning without changing video processing.
 
 ## Changes in 1.1.1
 
